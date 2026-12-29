@@ -133,14 +133,14 @@ fun InvoiceApp(vm: MainViewModel = viewModel()) {
                     // Royal blue status-matching header bar
                     Surface(
                         color = InvoiceRoyalBlue,
-                        shadowElevation = 4.dp,
+                        shadowElevation = 2.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .statusBarsPadding()
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                                .padding(horizontal = 16.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -151,7 +151,7 @@ fun InvoiceApp(vm: MainViewModel = viewModel()) {
                                 Text(
                                     text = "فاتورة العزي",
                                     color = PaperWhite,
-                                    fontSize = 16.5.sp,
+                                    fontSize = 17.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
@@ -173,7 +173,7 @@ fun InvoiceApp(vm: MainViewModel = viewModel()) {
                                 Text(
                                     text = "بدون إنترنت",
                                     color = PaperWhite,
-                                    fontSize = 9.5.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                 )
@@ -185,6 +185,8 @@ fun InvoiceApp(vm: MainViewModel = viewModel()) {
                     if (!useRail && !(destination == AppDestination.EDITOR && isImeVisible)) {
                         NavigationBar(
                             containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = MaterialTheme.colorScheme.primary,
+                            tonalElevation = 5.dp,
                             windowInsets = WindowInsets.navigationBars
                         ) {
                             navItems.forEach { item ->
