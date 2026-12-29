@@ -10,53 +10,34 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 
 private val LightColors = lightColorScheme(
-    primary = InvoiceRoyalBlue,
-    onPrimary = PaperWhite,
-    primaryContainer = InvoiceBlueContainer,
-    onPrimaryContainer = InvoiceOnBlueContainer,
-    secondary = InvoiceAmberAccent,
-    onSecondary = InkBlack,
-    secondaryContainer = InvoiceAmberContainer,
-    onSecondaryContainer = InkBlack,
-    tertiary = WhatsAppGreen,
-    onTertiary = PaperWhite,
-    background = DeskBackgroundLight,
-    onBackground = InkBlack,
-    surface = CardSurfaceLight,
-    onSurface = InkBlack,
-    surfaceVariant = InvoiceBlueContainer.copy(alpha = 0.45f),
-    onSurfaceVariant = InkMuted,
-    outline = HairlineBorder,
-    error = InvoiceRedNumber,
-    onError = PaperWhite
+    primary = InvoiceRoyalBlue, onPrimary = PaperWhite,
+    primaryContainer = InvoiceBlueContainer, onPrimaryContainer = InvoiceOnBlueContainer,
+    secondary = InvoiceAmberAccent, onSecondary = InkBlack,
+    secondaryContainer = InvoiceAmberContainer, onSecondaryContainer = InkBlack,
+    tertiary = SuccessGreen, onTertiary = PaperWhite,
+    background = DeskBackgroundLight, onBackground = InkBlack,
+    surface = CardSurfaceLight, onSurface = InkBlack,
+    surfaceVariant = InvoiceBlueContainer.copy(alpha = 0.55f),
+    onSurfaceVariant = InkMuted, outline = HairlineBorder,
+    error = InvoiceRedNumber, onError = PaperWhite
 )
 
 private val DarkColors = darkColorScheme(
-    primary = DarkPrimary,
-    onPrimary = DarkOnPrimary,
-    primaryContainer = DarkPrimaryContainer,
-    onPrimaryContainer = DarkTextPrimary,
-    secondary = InvoiceAmberAccent,
-    onSecondary = InkBlack,
-    secondaryContainer = DarkSurfaceVariant,
-    onSecondaryContainer = InvoiceAmberContainer,
-    tertiary = WhatsAppGreen,
-    onTertiary = PaperWhite,
-    background = DarkBackground,
-    onBackground = DarkTextPrimary,
-    surface = DarkSurface,
-    onSurface = DarkTextPrimary,
-    surfaceVariant = DarkSurfaceVariant,
-    onSurfaceVariant = DarkTextSecondary,
-    outline = DarkSurfaceVariant,
-    error = InvoiceRedNumber,
-    onError = PaperWhite
+    primary = DarkPrimary, onPrimary = DarkOnPrimary,
+    primaryContainer = DarkPrimaryContainer, onPrimaryContainer = DarkTextPrimary,
+    secondary = InvoiceAmberAccent, onSecondary = InkBlack,
+    secondaryContainer = DarkSurfaceVariant, onSecondaryContainer = InvoiceAmberContainer,
+    tertiary = WhatsAppGreen, onTertiary = PaperWhite,
+    background = DarkBackground, onBackground = DarkTextPrimary,
+    surface = DarkSurface, onSurface = DarkTextPrimary,
+    surfaceVariant = DarkSurfaceVariant, onSurfaceVariant = DarkTextSecondary,
+    outline = DarkSurfaceVariant, error = InvoiceRedNumber, onError = PaperWhite
 )
 
 val AppShapes = Shapes(
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(20.dp)
+    small = RoundedCornerShape(9.dp),
+    medium = RoundedCornerShape(13.dp),
+    large = RoundedCornerShape(17.dp)
 )
 
 @Composable
@@ -65,10 +46,5 @@ fun FayezInvoiceTheme(
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) DarkColors else LightColors
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = AppTypography,
-        shapes = AppShapes,
-        content = content
-    )
+    MaterialTheme(colorScheme = colorScheme, typography = AppTypography, shapes = AppShapes, content = content)
 }
