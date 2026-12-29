@@ -133,7 +133,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "fayez_invoices.db"
-                ).fallbackToDestructiveMigration(dropAllTables = true).build().also { instance = it }
+                ).build().also { instance = it }
             }
     }
 }

@@ -5,28 +5,57 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          accept-android-sdk-licenses: true
+          packages: 'platform-tools'
+
+      - name: Install required Android SDK packages (API 37 & Build Tools)
+        run: |
+          SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          echo "Using Android SDK at: $SDK_DIR"
+          yes | sdkmanager --licenses > /dev/null || true
+
+          if ! sdkmanager "platforms;android-37.0"; then
+            echo "platforms;android-37.0 unavailable, trying platforms;android-37"
+            sdkmanager "platforms;android-37"
+          fi
+
+          sdkmanager "build-tools;36.0.0" || true
+          sdkmanager "build-tools;37.0.0" || true
+
+          echo "Installed platforms:"
+          ls -la "$SDK_DIR/platforms"
+          echo "Installed build-tools:"
+          ls -la "$SDK_DIR/build-tools"
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
 
       - name: Ensure gradlew is executable
-        run: chmod +x gradlew
+        run: |
+          chmod +x gradlew
+          ./gradlew --version
 
       - name: Run unit & Robolectric tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace
@@ -42,7 +71,7 @@ jobs:
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Signing secrets (ANDROID_KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD) are missing. Building debug APK fallback."
+            echo "::warning::Signing secrets (ANDROID_KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD) are missing. Building debug APK."
           fi
 
       - name: Build Signed Release APK
@@ -60,15 +89,45 @@ jobs:
         if: always()
         run: rm -f "${{ github.workspace }}/my-upload-key.jks"
 
-      - name: Build Debug APK fallback (only if signing secrets not yet added)
+      - name: Build Debug APK (when signing secrets are not configured)
         if: steps.check_secrets.outputs.signed == 'false'
         run: |
-          keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
           ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Verify APK integrity, signature, and Android 11 compatibility
+        env:
+          IS_SIGNED: ${{ steps.check_secrets.outputs.signed }}
+        run: |
+          if [ "$IS_SIGNED" = "true" ]; then
+            APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          else
+            APK_PATH=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          fi
+
+          if [ -z "$APK_PATH" ] || [ ! -s "$APK_PATH" ]; then
+            echo "::error::Built APK not found or empty!"
+            exit 1
+          fi
+
+          echo "Verified APK file: $APK_PATH"
+          ls -lh "$APK_PATH"
+
+          SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          BUILD_TOOLS_DIR=$(find "$SDK_DIR/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          echo "Using build-tools from: $BUILD_TOOLS_DIR"
+
+          "$BUILD_TOOLS_DIR/apksigner" verify --print-certs "$APK_PATH"
+          BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging "$APK_PATH" | grep -E "^(package:|minSdkVersion:|sdkVersion:|targetSdkVersion:)")
+          echo "$BADGING"
+          echo "$BADGING" | grep -q "name='com.alazzi.invoice'"
+          echo "$BADGING" | grep -Eq "(minSdkVersion|sdkVersion):'24'"
 
       - name: Upload Release APK
         if: steps.check_secrets.outputs.signed == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: alazzi-invoice-release-apk
           path: app/build/outputs/apk/release/*.apk
@@ -76,7 +135,7 @@ jobs:
 
       - name: Upload Debug APK
         if: steps.check_secrets.outputs.signed == 'false'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: alazzi-invoice-debug-apk
           path: app/build/outputs/apk/debug/*.apk
