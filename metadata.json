@@ -1,0 +1,6 @@
+{
+  "name": "فاتورة العزي",
+  "description": "تطبيق فواتير بيع احترافي (فاتورة العزي) مطابق للقالب الأصلي يعمل بدون إنترنت مع الطباعة A4/A5 وتصدير PDF وصورة ومشاركة واتساب",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

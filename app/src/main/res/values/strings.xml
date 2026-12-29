@@ -1,0 +1,29 @@
+<resources>
+    <string name="app_name">فاتورة العزي</string>
+    <string name="nav_editor">الفاتورة</string>
+    <string name="nav_preview">المعاينة</string>
+    <string name="nav_archive">السجل</string>
+    <string name="nav_settings">الإعدادات</string>
+    <string name="action_new_invoice">فاتورة جديدة</string>
+    <string name="action_save">حفظ</string>
+    <string name="action_print">طباعة</string>
+    <string name="action_pdf">PDF</string>
+    <string name="action_image">صورة</string>
+    <string name="action_share">مشاركة</string>
+    <string name="action_whatsapp">واتساب</string>
+    <string name="action_settings">إعدادات</string>
+    <string name="action_add_page">إضافة صفحة</string>
+    <string name="action_add_row">إضافة سطر</string>
+    <string name="action_print_a4">طباعة A4</string>
+    <string name="action_print_a5">طباعة A5</string>
+    <string name="label_saved">تم حفظ الفاتورة بنجاح</string>
+    <string name="label_copied">تم نسخ الفاتورة</string>
+    <string name="label_deleted">تم الحذف</string>
+    <string name="label_empty_archive">لا توجد فواتير محفوظة بعد</string>
+    <string name="label_empty_archive_hint">احفظ أول فاتورة لتظهر هنا مع إمكانية البحث والفتح والتعديل والنسخ</string>
+    <string name="desc_invoice_preview">معاينة الفاتورة الجاهزة للطباعة والمشاركة</string>
+    <string name="desc_shop_logo">شعار المحل</string>
+    <string name="desc_zoom_in">تكبير</string>
+    <string name="desc_zoom_out">تصغير</string>
+    <string name="desc_reset_zoom">ملاءمة الشاشة</string>
+</resources>
