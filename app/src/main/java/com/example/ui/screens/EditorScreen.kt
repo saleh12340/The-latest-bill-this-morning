@@ -31,8 +31,6 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardTab
 import androidx.compose.material.icons.automirrored.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddBox
-import androidx.compose.material.icons.outlined.ArrowDownward
-import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
@@ -55,6 +53,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -181,7 +180,7 @@ fun EditorScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 2.dp),
+                .padding(horizontal = 6.dp, vertical = 0.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -393,18 +392,18 @@ fun EditorScreen(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 1.dp),
-                shape = RoundedCornerShape(9.dp),
+                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                shape = RoundedCornerShape(8.dp),
                 color = if (allReceived) SuccessGreenContainer else MaterialTheme.colorScheme.surface,
                 border = BorderStroke(
                     1.dp,
-                    if (allReceived) SuccessGreen else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                    if (allReceived) SuccessGreen else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
                 )
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                        .padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -464,109 +463,113 @@ fun EditorScreen(
                 val currentCell = activeCell?.takeIf { it.lineIndex == rowIdx }
                     ?: ActiveCell(rowIdx, InvoiceCellField.DESCRIPTION)
 
+                val fieldLabel = when (currentCell.field) {
+                    InvoiceCellField.DESCRIPTION -> "التفاصيل"
+                    InvoiceCellField.QTY -> "العدد"
+                    InvoiceCellField.AMOUNT -> "المبلغ"
+                }
+
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
-                    border = BorderStroke(1.dp, InvoiceRoyalBlue.copy(alpha = 0.28f))
+                    border = BorderStroke(1.dp, InvoiceRoyalBlue.copy(alpha = 0.25f))
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 6.dp, vertical = 1.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = if (isRightHalf) "يمين س$rowInHalf" else "يسار س$rowInHalf",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 4.dp)
-                        )
-
-                        // Touch-friendly arrow navigation buttons matching RTL physical directions
-                        IconButton(
-                            onClick = { onNavigateCell(currentCell, CellNavDirection.RIGHT) },
-                            modifier = Modifier.testTag("nav_arrow_right")
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        // Always-visible compact context line so row/column never clips off-screen
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "خانة يمين", modifier = Modifier.size(20.dp))
-                        }
-                        IconButton(
-                            onClick = { onNavigateCell(currentCell, CellNavDirection.LEFT) },
-                            modifier = Modifier.testTag("nav_arrow_left")
-                        ) {
-                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "خانة يسار", modifier = Modifier.size(20.dp))
-                        }
-                        IconButton(
-                            onClick = { onNavigateCell(currentCell, CellNavDirection.UP) },
-                            modifier = Modifier.testTag("nav_arrow_up")
-                        ) {
-                            Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = "السطر الأعلى", modifier = Modifier.size(20.dp))
-                        }
-                        IconButton(
-                            onClick = { onNavigateCell(currentCell, CellNavDirection.DOWN) },
-                            modifier = Modifier.testTag("nav_arrow_down")
-                        ) {
-                            Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = "السطر الأسفل", modifier = Modifier.size(20.dp))
-                        }
-                        IconButton(
-                            onClick = { onNavigateCell(currentCell, CellNavDirection.ENTER_NEXT) },
-                            modifier = Modifier.testTag("nav_arrow_next")
-                        ) {
-                            Icon(Icons.AutoMirrored.Outlined.KeyboardTab, contentDescription = "التالي", tint = InvoiceRoyalBlue, modifier = Modifier.size(19.dp))
-                        }
-
-                        if (settings.showWarehouseCheckmarks && activeLine != null && !activeLine.isBlank) {
-                            IconButton(
-                                onClick = { onToggleLineReceived(rowIdx) },
-                                modifier = Modifier.testTag("row_warehouse_toggle_button")
-                            ) {
-                                Icon(
-                                    imageVector = if (isReceived) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
-                                    contentDescription = if (isReceived) "إلغاء نزول للمخزن" else "تعليم نزل للمخزن",
-                                    tint = if (isReceived) SuccessGreen else InvoiceRoyalBlue,
-                                    modifier = Modifier.size(20.dp)
+                            Text(
+                                text = "${if (isRightHalf) "يمين" else "يسار"} • سطر $rowInHalf • $fieldLabel",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("active_row_context_label")
+                            )
+                            if (settings.showWarehouseCheckmarks && activeLine != null && !activeLine.isBlank) {
+                                Text(
+                                    text = if (isReceived) "نزل للمخزن ✓" else "لم ينزل للمخزن",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isReceived) SuccessGreen else InvoiceRoyalBlue,
+                                    modifier = Modifier.clickable { onToggleLineReceived(rowIdx) }
                                 )
                             }
                         }
-                        IconButton(
-                            onClick = onInsertRowAbove,
-                            modifier = Modifier.testTag("row_insert_button")
+
+                        HorizontalDivider(
+                            color = InvoiceRoyalBlue.copy(alpha = 0.14f),
+                            thickness = 0.8.dp
+                        )
+
+                        // Exactly 7 evenly-spaced non-scrolling controls fitting cleanly inside 360dp
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceEvenly
                         ) {
-                            Icon(Icons.Outlined.Add, contentDescription = "إدراج سطر", modifier = Modifier.size(19.dp))
-                        }
-                        IconButton(
-                            onClick = onMoveRowUp,
-                            modifier = Modifier.testTag("row_move_up_button")
-                        ) {
-                            Icon(Icons.Outlined.ArrowUpward, contentDescription = "تحريك لأعلى", modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(
-                            onClick = onMoveRowDown,
-                            modifier = Modifier.testTag("row_move_down_button")
-                        ) {
-                            Icon(Icons.Outlined.ArrowDownward, contentDescription = "تحريك لأسفل", modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(
-                            onClick = {
-                                if (activeLine != null && !activeLine.isBlank) {
-                                    showDeleteRowConfirm = true
-                                } else {
-                                    onDeleteRow()
-                                }
-                            },
-                            modifier = Modifier.testTag("row_delete_button")
-                        ) {
-                            Icon(
-                                Icons.Outlined.DeleteOutline,
-                                contentDescription = "حذف السطر",
-                                tint = InvoiceRedNumber,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            IconButton(
+                                onClick = { onNavigateCell(currentCell, CellNavDirection.RIGHT) },
+                                modifier = Modifier.testTag("nav_arrow_right")
+                            ) {
+                                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = "خانة يمين", modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(
+                                onClick = { onNavigateCell(currentCell, CellNavDirection.LEFT) },
+                                modifier = Modifier.testTag("nav_arrow_left")
+                            ) {
+                                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, contentDescription = "خانة يسار", modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(
+                                onClick = { onNavigateCell(currentCell, CellNavDirection.UP) },
+                                modifier = Modifier.testTag("nav_arrow_up")
+                            ) {
+                                Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = "السطر الأعلى", modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(
+                                onClick = { onNavigateCell(currentCell, CellNavDirection.DOWN) },
+                                modifier = Modifier.testTag("nav_arrow_down")
+                            ) {
+                                Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = "السطر الأسفل", modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(
+                                onClick = { onNavigateCell(currentCell, CellNavDirection.ENTER_NEXT) },
+                                modifier = Modifier.testTag("nav_arrow_next")
+                            ) {
+                                Icon(Icons.AutoMirrored.Outlined.KeyboardTab, contentDescription = "التالي", tint = InvoiceRoyalBlue, modifier = Modifier.size(19.dp))
+                            }
+                            IconButton(
+                                onClick = onInsertRowAbove,
+                                modifier = Modifier.testTag("row_insert_button")
+                            ) {
+                                Icon(Icons.Outlined.Add, contentDescription = "إدراج سطر", modifier = Modifier.size(19.dp))
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (activeLine != null && !activeLine.isBlank) {
+                                        showDeleteRowConfirm = true
+                                    } else {
+                                        onDeleteRow()
+                                    }
+                                },
+                                modifier = Modifier.testTag("row_delete_button")
+                            ) {
+                                Icon(
+                                    Icons.Outlined.DeleteOutline,
+                                    contentDescription = "حذف السطر",
+                                    tint = InvoiceRedNumber,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -579,13 +582,13 @@ fun EditorScreen(
                 .fillMaxWidth()
                 .weight(1f)
         ) {
-            val fitWidthDp = (maxWidth - 12.dp).coerceAtLeast(320.dp)
+            val fitWidthDp = (maxWidth - 8.dp).coerceAtLeast(320.dp)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(verticalScroll)
                     .horizontalScroll(horizontalScroll)
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
                 contentAlignment = Alignment.TopCenter
             ) {
                 InvoiceSheet(
@@ -734,15 +737,15 @@ private fun QuickActionStrip(
     onSettings: () -> Unit
 ) {
     val scroll = rememberScrollState()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .horizontalScroll(scroll)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(scroll)
+                .padding(horizontal = 6.dp, vertical = 1.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
         ToolbarPillButton(
             label = if (isSaving) "جارٍ..." else if (hasUnsavedChanges) "حفظ*" else "حفظ",
             icon = Icons.Outlined.Save,
@@ -826,6 +829,11 @@ private fun QuickActionStrip(
             tag = "action_open_settings",
             onClick = onSettings
         )
+        }
+        HorizontalDivider(
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            thickness = 0.7.dp
+        )
     }
 }
 
@@ -842,15 +850,15 @@ private fun ToolbarPillButton(
     Surface(
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .height(42.dp)
-            .widthIn(min = 60.dp)
+            .height(36.dp)
+            .widthIn(min = 56.dp)
             .clickable(enabled = enabled, onClick = onClick)
             .testTag(tag),
-        shape = RoundedCornerShape(11.dp),
+        shape = RoundedCornerShape(9.dp),
         color = containerColor
     ) {
         Row(
-            modifier = Modifier.padding(PaddingValues(horizontal = 9.dp)),
+            modifier = Modifier.padding(PaddingValues(horizontal = 8.dp)),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
@@ -858,12 +866,12 @@ private fun ToolbarPillButton(
                 imageVector = icon,
                 contentDescription = label,
                 tint = contentColor,
-                modifier = Modifier.size(17.dp)
+                modifier = Modifier.size(16.dp)
             )
             Text(
                 text = label,
                 color = contentColor,
-                fontSize = 11.5.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Clip

@@ -569,8 +569,8 @@ object InvoiceBitmapRenderer {
         canvas.drawRect(left, rowsTop, left + width, rowsBottom, borderPaint)
 
         val rowH = (rowsBottom - rowsTop) / rowCount
-        val descFontSize = settings.invoiceFontSizeSp.coerceIn(7f, 15f) * 1.18f * s
-        val numFontSize = (settings.invoiceFontSizeSp - 0.8f).coerceIn(6.8f, 13.5f) * 1.12f * s
+        val descFontSize = minOf(settings.invoiceFontSizeSp.coerceIn(7f, 15f) * 1.1f * s, rowH * 0.56f)
+        val numFontSize = minOf((settings.invoiceFontSizeSp - 0.8f).coerceIn(6.8f, 13.5f) * 1.05f * s, rowH * 0.52f)
 
         val descPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = inkColor; this.textSize = descFontSize; typeface = handTypeface; textAlign = Paint.Align.CENTER
@@ -619,7 +619,7 @@ object InvoiceBitmapRenderer {
                 }
             }
 
-            val descBase = yMid - (descPaint.fontMetrics.ascent + descPaint.fontMetrics.descent) / 2f
+            val descBase = yMid - (descPaint.fontMetrics.ascent + descPaint.fontMetrics.descent) / 2f - 1.2f * s
             val numBase = yMid - (numPaint.fontMetrics.ascent + numPaint.fontMetrics.descent) / 2f
 
             if (line.description.isNotBlank()) {

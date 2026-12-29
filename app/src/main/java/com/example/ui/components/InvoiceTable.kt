@@ -140,10 +140,16 @@ fun InvoiceDualTableSection(
         Column(modifier = modifier.fillMaxWidth()) {
             // Dual-half side by side: LEFT half physically left, RIGHT half physically right
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(2.5.dp)
+                modifier = if (editable) {
+                    Modifier
+                        .fillMaxWidth()
+                        .height((22 + 1 + rowsPerHalf * 26 + 2 + 19).dp)
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                },
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
                 // Physical LEFT HALF (receives overflow after right half fills)
                 InvoiceHalfTable(
@@ -303,9 +309,9 @@ private fun InvoiceHalfTable(
 ) {
     // Simplified 3-column layout (Price column removed permanently): Description | Qty | Amount
     val showAmount = settings.showTotalColumn
-    val descWeight = if (showAmount) 2.45f else 3.35f
-    val qtyWeight = 0.78f
-    val amountWeight = 1.12f
+    val descWeight = if (showAmount) 2.55f else 3.45f
+    val qtyWeight = 0.68f
+    val amountWeight = 1.05f
 
     Column(modifier = modifier) {
         // Double-bordered rounded header row
@@ -530,8 +536,16 @@ private fun InvoiceGridRow(
     onAdvance: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val fontSize = settings.invoiceFontSizeSp.coerceIn(7f, 15f).sp
-    val numFontSize = (settings.invoiceFontSizeSp - 0.8f).coerceIn(6.8f, 13.5f).sp
+    val fontSize = if (editable) {
+        settings.invoiceFontSizeSp.coerceIn(8f, 13.5f).sp
+    } else {
+        (settings.invoiceFontSizeSp * 0.76f).coerceIn(6.5f, 10f).sp
+    }
+    val numFontSize = if (editable) {
+        (settings.invoiceFontSizeSp - 0.8f).coerceIn(7.5f, 12.5f).sp
+    } else {
+        (settings.invoiceFontSizeSp * 0.7f).coerceIn(6f, 9f).sp
+    }
     val showCheckmark = if (editable) {
         !isMultiSelectMode && settings.showWarehouseCheckmarks && !line.isBlank
     } else {
@@ -573,7 +587,10 @@ private fun InvoiceGridRow(
         }
     }
 
-    val leftPadDp = if (showCheckmark || showMultiCheckbox) 15.dp else 2.dp
+    val leftPadDp = when {
+        showMultiCheckbox || showCheckmark -> if (editable) 17.dp else 11.dp
+        else -> 2.dp
+    }
 
     Row(
         modifier = modifier
@@ -625,7 +642,7 @@ private fun InvoiceGridRow(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = leftPadDp, end = 2.dp)
+                        .padding(start = leftPadDp, end = 3.dp, bottom = if (editable) 2.dp else 1.dp)
                         .focusRequester(requesterFor(ActiveCell(globalIndex, InvoiceCellField.DESCRIPTION)))
                         .onPreviewKeyEvent { event ->
                             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -684,26 +701,27 @@ private fun InvoiceGridRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = leftPadDp, end = 2.dp)
+                        .padding(start = leftPadDp, end = 2.dp, bottom = 1.dp)
                 )
             }
 
             // Multi-select checkbox (for bulk row deletion) OR Warehouse receiving checkbox
+            val checkBoxSize = if (editable) 12.dp else 8.dp
             if (showMultiCheckbox) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
-                        .padding(start = 1.5.dp)
-                        .width(12.dp)
-                        .height(12.dp)
+                        .padding(start = 2.5.dp)
+                        .width(checkBoxSize)
+                        .height(checkBoxSize)
                         .background(
                             color = if (isCheckedForDelete) InvoiceRedNumber else PaperWhite,
-                            shape = RoundedCornerShape(3.dp)
+                            shape = RoundedCornerShape(2.5.dp)
                         )
                         .border(
                             width = 0.9.dp,
-                            color = if (isCheckedForDelete) InvoiceRedNumber else InkBlack.copy(alpha = 0.55f),
-                            shape = RoundedCornerShape(3.dp)
+                            color = if (isCheckedForDelete) InvoiceRedNumber else InkBlack.copy(alpha = 0.5f),
+                            shape = RoundedCornerShape(2.5.dp)
                         )
                         .clickable(onClick = onToggleRowSelection)
                         .testTag("cell_select_delete_$globalIndex"),
@@ -724,17 +742,17 @@ private fun InvoiceGridRow(
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
-                        .padding(start = 1.5.dp)
-                        .width(12.dp)
-                        .height(12.dp)
+                        .padding(start = 2.5.dp)
+                        .width(checkBoxSize)
+                        .height(checkBoxSize)
                         .background(
-                            color = if (line.isReceivedInWarehouse) SuccessGreen else PaperWhite.copy(alpha = 0.85f),
-                            shape = RoundedCornerShape(3.dp)
+                            color = if (line.isReceivedInWarehouse) SuccessGreen else PaperWhite,
+                            shape = RoundedCornerShape(2.5.dp)
                         )
                         .border(
-                            width = 0.8.dp,
-                            color = if (line.isReceivedInWarehouse) SuccessGreen else InkBlack.copy(alpha = 0.45f),
-                            shape = RoundedCornerShape(3.dp)
+                            width = 0.75.dp,
+                            color = if (line.isReceivedInWarehouse) SuccessGreen else InkBlack.copy(alpha = 0.35f),
+                            shape = RoundedCornerShape(2.5.dp)
                         )
                         .clickable(enabled = editable, onClick = onToggleReceived)
                         .testTag("cell_warehouse_check_$globalIndex"),
@@ -744,8 +762,8 @@ private fun InvoiceGridRow(
                         Text(
                             text = "✓",
                             color = PaperWhite,
-                            fontSize = 8.sp,
-                            lineHeight = 8.sp,
+                            fontSize = if (editable) 8.sp else 6.sp,
+                            lineHeight = if (editable) 8.sp else 6.sp,
                             fontWeight = FontWeight.ExtraBold,
                             style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
                         )
@@ -919,7 +937,7 @@ private fun NumericCell(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 1.dp)
+                    .padding(start = 1.dp, end = 1.dp, bottom = 2.dp)
                     .focusRequester(focusRequester)
                     .onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false

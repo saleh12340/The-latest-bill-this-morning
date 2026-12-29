@@ -138,26 +138,30 @@ fun InvoiceApp(vm: MainViewModel = viewModel()) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .statusBarsPadding()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 Text(
                                     text = "فاتورة العزي",
                                     color = PaperWhite,
-                                    fontSize = 18.sp,
+                                    fontSize = 16.5.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     text = when (destination) {
-                                        AppDestination.EDITOR -> "إدخال مباشر داخل الفاتورة  •  #${invoice.invoiceNumber}"
-                                        AppDestination.PREVIEW -> "شاشة الإخراج والمشاركة والطباعة"
-                                        AppDestination.ARCHIVE -> "سجل الفواتير والعملاء والأصناف (محلياً)"
-                                        AppDestination.SETTINGS -> "إعدادات القالب والخط والعملة"
+                                        AppDestination.EDITOR -> "•  #${invoice.invoiceNumber}"
+                                        AppDestination.PREVIEW -> "•  المعاينة"
+                                        AppDestination.ARCHIVE -> "•  السجل"
+                                        AppDestination.SETTINGS -> "•  الإعدادات"
                                     },
-                                    color = PaperWhite.copy(alpha = 0.85f),
-                                    fontSize = 11.sp
+                                    color = PaperWhite.copy(alpha = 0.88f),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
                             Surface(
@@ -167,9 +171,9 @@ fun InvoiceApp(vm: MainViewModel = viewModel()) {
                                 Text(
                                     text = "بدون إنترنت",
                                     color = PaperWhite,
-                                    fontSize = 10.sp,
+                                    fontSize = 9.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                 )
                             }
                         }

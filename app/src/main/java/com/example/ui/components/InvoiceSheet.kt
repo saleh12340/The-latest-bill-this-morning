@@ -100,18 +100,23 @@ fun InvoiceSheet(
         } else null
     }
 
+    val sheetShapeModifier = if (editable) {
+        modifier.fillMaxWidth()
+    } else {
+        modifier
+            .fillMaxWidth()
+            .aspectRatio(1f / 1.414f)
+    }
+
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Surface(
-            modifier = modifier
-                .fillMaxWidth()
-                .aspectRatio(1f / 1.414f),
+            modifier = sheetShapeModifier,
             shape = RoundedCornerShape(4.dp),
             color = PaperWhite,
             shadowElevation = 6.dp
         ) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
+                modifier = (if (editable) Modifier.fillMaxWidth() else Modifier.fillMaxSize())
                     .background(PaperWhite)
             ) {
                 // Optional custom uploaded invoice template photo as background
@@ -121,18 +126,18 @@ fun InvoiceSheet(
                         contentDescription = null,
                         contentScale = ContentScale.FillBounds,
                         modifier = Modifier
-                            .fillMaxSize()
+                            .matchParentSize()
                             .alpha(settings.backgroundOpacity.coerceIn(0.05f, 1f))
                     )
                 }
 
-                Row(modifier = Modifier.fillMaxSize()) {
+                Row(modifier = if (editable) Modifier.fillMaxWidth() else Modifier.fillMaxSize()) {
                     // Subtle vertical printer credit along left margin matching original pad
                     if (settings.showSidePrinterText && settings.sidePrinterText.isNotBlank()) {
                         Box(
                             modifier = Modifier
                                 .width(10.dp)
-                                .fillMaxHeight(),
+                                .then(if (editable) Modifier.align(Alignment.CenterVertically) else Modifier.fillMaxHeight()),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -147,7 +152,7 @@ fun InvoiceSheet(
                                     .layout { measurable, constraints ->
                                         val placeable = measurable.measure(
                                             constraints.copy(
-                                                maxWidth = constraints.maxHeight,
+                                                maxWidth = if (constraints.hasBoundedHeight) constraints.maxHeight else 900,
                                                 maxHeight = constraints.maxWidth
                                             )
                                         )
@@ -169,8 +174,8 @@ fun InvoiceSheet(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight()
-                            .padding(start = 2.dp, end = 8.dp, top = 7.dp, bottom = 7.dp)
+                            .then(if (editable) Modifier else Modifier.fillMaxHeight())
+                            .padding(start = 2.dp, end = 6.dp, top = 6.dp, bottom = 7.dp)
                     ) {
                         InvoiceHeaderSection(
                             invoice = invoice,
@@ -185,7 +190,7 @@ fun InvoiceSheet(
                             onCustomerNameChange = onCustomerNameChange
                         )
 
-                        Spacer(modifier = Modifier.height(3.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
 
                         InvoiceDualTableSection(
                             invoice = invoice,
@@ -208,12 +213,16 @@ fun InvoiceSheet(
                             onUpdateLine = onUpdateLine,
                             onToggleLineReceived = onToggleLineReceived,
                             onAdvanceFromLine = onAdvanceFromLine,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
+                            modifier = if (editable) {
+                                Modifier.fillMaxWidth()
+                            } else {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                            }
                         )
 
-                        Spacer(modifier = Modifier.height(3.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
 
                         InvoiceFooterSection(
                             settings = settings,
