@@ -95,7 +95,7 @@ import com.example.ui.theme.SuccessGreenContainer
 
 /**
  * High-speed, strict-RTL invoice entry table.
- * Physically LEFT -> RIGHT: [ حذف | الإجمالي | الكمية | التفاصيل | # ]
+ * Physically LEFT -> RIGHT: [ حذف | الإجمالي | الكمية | اسم الصنف | # ]
  * RTL reading & keyboard entry sequence (RIGHT -> LEFT):
  *   التفاصيل -> الكمية -> الإجمالي -> next row التفاصيل (auto-new row on last!).
  */
@@ -241,7 +241,7 @@ private fun PosTableHeader() {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(38.dp)
+                 .height(40.dp)
                 .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -252,23 +252,23 @@ private fun PosTableHeader() {
             )
             HeaderDivider()
             HeaderCell(
-                label = "التفاصيل",
+                label = "اسم الصنف",
                 alignment = TextAlign.Start,
                 modifier = Modifier
-                    .weight(2.25f)
-                    .padding(horizontal = 8.dp)
+                     .weight(2.45f)
+                    .padding(horizontal = 7.dp)
             )
             HeaderDivider()
             HeaderCell(
                 label = "الكمية",
                 alignment = TextAlign.Center,
-                modifier = Modifier.weight(0.85f)
+                modifier = Modifier.weight(0.9f)
             )
             HeaderDivider()
             HeaderCell(
                 label = "الإجمالي",
                 alignment = TextAlign.Center,
-                modifier = Modifier.weight(1.1f)
+                modifier = Modifier.weight(1.2f)
             )
             HeaderDivider()
             Box(
@@ -348,7 +348,7 @@ private fun PosItemRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+             .heightIn(min = 56.dp)
             .background(rowBackground)
             .then(
                 if (isActiveRow) Modifier.border(BorderStroke(1.dp, InvoiceRoyalBlue.copy(alpha = 0.4f)))
@@ -361,15 +361,15 @@ private fun PosItemRow(
         Box(
             modifier = Modifier
                 .width(if (isActiveRow) 3.dp else 0.dp)
-                .height(48.dp)
+                 .height(56.dp)
                 .background(if (isActiveRow) InvoiceRoyalBlue else Color.Transparent)
         )
 
         // 1. Row Number (#) - Non-editable, skipped by keyboard; tap toggles warehouse check on filled rows
         Box(
             modifier = Modifier
-                .width(if (isActiveRow) 29.dp else 32.dp)
-                .height(48.dp)
+                 .width(if (isActiveRow) 26.dp else 28.dp)
+                .height(56.dp)
                 .clickable(
                     enabled = showReceivedState,
                     role = Role.Checkbox,
@@ -425,8 +425,8 @@ private fun PosItemRow(
             onPickSuggestion = onPickSuggestion,
             onNavigate = { dir -> onNavigate(PosCellField.DESCRIPTION, dir) },
             modifier = Modifier
-                .weight(2.25f)
-                .heightIn(min = 48.dp)
+                 .weight(2.45f)
+                .heightIn(min = 56.dp)
         )
 
         RowVerticalDivider()
@@ -444,8 +444,8 @@ private fun PosItemRow(
             onValueChange = onUpdateQty,
             onNavigate = { dir -> onNavigate(PosCellField.QTY, dir) },
             modifier = Modifier
-                .weight(0.85f)
-                .heightIn(min = 48.dp)
+                 .weight(0.9f)
+                .heightIn(min = 56.dp)
         )
 
         RowVerticalDivider()
@@ -463,8 +463,8 @@ private fun PosItemRow(
             onValueChange = onUpdateTotal,
             onNavigate = { dir -> onNavigate(PosCellField.TOTAL, dir) },
             modifier = Modifier
-                .weight(1.1f)
-                .heightIn(min = 48.dp)
+                 .weight(1.2f)
+                .heightIn(min = 56.dp)
         )
 
         RowVerticalDivider()
@@ -473,7 +473,7 @@ private fun PosItemRow(
         IconButton(
             onClick = onDelete,
             modifier = Modifier
-                .size(48.dp)
+                .size(42.dp)
                 .testTag("pos_delete_${rowNumber - 1}")
         ) {
             Icon(
@@ -530,14 +530,19 @@ private fun PosDescriptionCell(
 
     Box(
         modifier = modifier
-            .background(if (isFocused) InvoiceRoyalBlue.copy(alpha = 0.1f) else Color.Transparent)
             .clickable { runCatching { focusRequester.requestFocus() } }
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = 4.dp, vertical = 5.dp)
+            .background(
+                color = if (isFocused) InvoiceRoyalBlue.copy(alpha = 0.10f)
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
+                shape = RoundedCornerShape(8.dp)
+            )
+            .then(if (isFocused) Modifier.border(BorderStroke(1.dp, InvoiceRoyalBlue), RoundedCornerShape(8.dp)) else Modifier),
         contentAlignment = Alignment.CenterStart
     ) {
         if (fieldState.text.isEmpty() && !focusedLocal) {
             Text(
-                text = "التفاصيل...",
+                text = "اسم الصنف...",
                 fontFamily = CairoFontFamily,
                 fontSize = 12.5.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f),
@@ -566,7 +571,7 @@ private fun PosDescriptionCell(
             textStyle = TextStyle(
                 color = InkBlack,
                 fontFamily = CairoFontFamily,
-                fontSize = 14.sp,
+                fontSize = 14.5.sp,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Start,
                 textDirection = TextDirection.Rtl,
@@ -678,9 +683,14 @@ private fun PosNumericCell(
 
     Box(
         modifier = modifier
-            .background(if (isFocused) InvoiceRoyalBlue.copy(alpha = 0.1f) else Color.Transparent)
             .clickable { runCatching { focusRequester.requestFocus() } }
-            .padding(horizontal = 2.dp, vertical = 4.dp),
+            .padding(horizontal = 3.dp, vertical = 5.dp)
+            .background(
+                color = if (isFocused) InvoiceRoyalBlue.copy(alpha = 0.10f)
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.38f),
+                shape = RoundedCornerShape(8.dp)
+            )
+            .then(if (isFocused) Modifier.border(BorderStroke(1.dp, InvoiceRoyalBlue), RoundedCornerShape(8.dp)) else Modifier),
         contentAlignment = Alignment.Center
     ) {
         if (fieldState.text.isEmpty() && !wasFocused) {
@@ -714,7 +724,7 @@ private fun PosNumericCell(
             textStyle = TextStyle(
                 color = textColor,
                 fontFamily = CairoFontFamily,
-                fontSize = 14.sp,
+                fontSize = 14.5.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
                 platformStyle = PlatformTextStyle(includeFontPadding = false)
