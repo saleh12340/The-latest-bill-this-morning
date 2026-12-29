@@ -180,42 +180,45 @@ object InvoiceBitmapRenderer {
                 color = ROYAL_BLUE; style = Paint.Style.STROKE; strokeWidth = 1.6f * s
             })
             customLogo.recycle()
-        } else {
+        } else if (settings.logoArchText.isNotBlank() || settings.logoMonogram.isNotBlank()) {
             // Arched Arabic shop name above blue circle
-            val arcR = logoRadius * 1.15f
-            val arcRect = RectF(centerLogoX - arcR, logoCenterY - arcR, centerLogoX + arcR, logoCenterY + arcR)
-            val arcPath = Path().apply { addArc(arcRect, -165f, 150f) }
-            canvas.drawTextOnPath(
-                settings.logoArchText, arcPath, 0f, -2f * s,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = ROYAL_BLUE; textSize = 9.0f * s; typeface = uiBold; textAlign = Paint.Align.CENTER
-                }
-            )
-            // Circular gradient emblem
-            val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = RadialGradient(
-                    centerLogoX - logoRadius * 0.25f, logoCenterY - logoRadius * 0.25f,
-                    logoRadius * 1.45f,
-                    intArrayOf(0xFF4F6BF7.toInt(), ROYAL_BLUE, DEEP_BLUE),
-                    null, Shader.TileMode.CLAMP
+            if (settings.logoArchText.isNotBlank()) {
+                val arcR = logoRadius * 1.15f
+                val arcRect = RectF(centerLogoX - arcR, logoCenterY - arcR, centerLogoX + arcR, logoCenterY + arcR)
+                val arcPath = Path().apply { addArc(arcRect, -165f, 150f) }
+                canvas.drawTextOnPath(
+                    settings.logoArchText, arcPath, 0f, -2f * s,
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = ROYAL_BLUE; textSize = 9.0f * s; typeface = uiBold; textAlign = Paint.Align.CENTER
+                    }
                 )
             }
-            canvas.drawCircle(centerLogoX, logoCenterY, logoRadius * 0.92f, circlePaint)
+            if (settings.logoMonogram.isNotBlank()) {
+                // Circular gradient emblem
+                val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = RadialGradient(
+                        centerLogoX - logoRadius * 0.25f, logoCenterY - logoRadius * 0.25f,
+                        logoRadius * 1.45f,
+                        intArrayOf(0xFF4F6BF7.toInt(), ROYAL_BLUE, DEEP_BLUE),
+                        null, Shader.TileMode.CLAMP
+                    )
+                }
+                canvas.drawCircle(centerLogoX, logoCenterY, logoRadius * 0.92f, circlePaint)
 
-            val mono = settings.logoMonogram.ifBlank { "Fz" }
-            val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 3.2f * s
-                textSize = logoRadius * 1.18f; typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-                textAlign = Paint.Align.CENTER
+                val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 3.2f * s
+                    textSize = logoRadius * 1.18f; typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                    textAlign = Paint.Align.CENTER
+                }
+                val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = ROYAL_BLUE; style = Paint.Style.FILL
+                    textSize = logoRadius * 1.18f; typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                    textAlign = Paint.Align.CENTER
+                }
+                val baseline = logoCenterY - (fillPaint.fontMetrics.ascent + fillPaint.fontMetrics.descent) / 2f
+                canvas.drawText(settings.logoMonogram, centerLogoX, baseline, strokePaint)
+                canvas.drawText(settings.logoMonogram, centerLogoX, baseline, fillPaint)
             }
-            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = ROYAL_BLUE; style = Paint.Style.FILL
-                textSize = logoRadius * 1.18f; typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-                textAlign = Paint.Align.CENTER
-            }
-            val baseline = logoCenterY - (fillPaint.fontMetrics.ascent + fillPaint.fontMetrics.descent) / 2f
-            canvas.drawText(mono, centerLogoX, baseline, strokePaint)
-            canvas.drawText(mono, centerLogoX, baseline, fillPaint)
         }
 
         // RIGHT: Arabic Header text
@@ -520,16 +523,17 @@ object InvoiceBitmapRenderer {
         inkColor: Int,
         s: Float
     ) {
-        val showAmount = settings.showTotalColumn
+        val showTotal = settings.showTotalColumn
 
-        val descW = if (showAmount) 2.45f else 3.35f
+        // Physical LEFT -> RIGHT order: الإجمالي (Total) | الكمية (Qty.) | التفاصيل (Description)
+        val totalW = if (showTotal) 1.12f else 0f
         val qtyW = 0.78f
-        val amountW = if (showAmount) 1.12f else 0f
-        val sumW = descW + qtyW + amountW
+        val descW = if (showTotal) 2.45f else 3.35f
+        val sumW = totalW + qtyW + descW
 
-        val colDescRight = left + width * (descW / sumW)
-        val colQtyRight = colDescRight + width * (qtyW / sumW)
-        val colTotalRight = left + width
+        val colTotalRight = left + width * (totalW / sumW)
+        val colQtyRight = colTotalRight + width * (qtyW / sumW)
+        val colDescRight = left + width
 
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = INK_BLACK; style = Paint.Style.STROKE; strokeWidth = 1.25f * s
@@ -547,23 +551,23 @@ object InvoiceBitmapRenderer {
 
         // Vertical column separators inside header & body
         val dividers = buildList {
-            add(colDescRight)
-            if (showAmount) add(colQtyRight)
+            if (showTotal) add(colTotalRight)
+            add(colQtyRight)
         }
         dividers.forEach { x ->
             canvas.drawLine(x, top, x, top + headerH, thinPaint)
             canvas.drawLine(x, rowsTop, x, rowsBottom, thinPaint)
         }
 
-        // Header labels (3 clean columns: Description | Qty | Amount)
+        // Header labels (Total | Qty | Description)
         val arHdr = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK_BLACK; textSize = 8.6f * s; typeface = uiBold; textAlign = Paint.Align.CENTER }
         val enHdr = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK_BLACK; textSize = 7.4f * s; typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER }
 
-        drawTwoLineHeader(canvas, (left + colDescRight) / 2f, headerRect.centerY(), "التفاصيــــل", "Description", arHdr, enHdr, s)
-        drawTwoLineHeader(canvas, (colDescRight + colQtyRight) / 2f, headerRect.centerY(), "العدد", "Qty.", arHdr, enHdr, s)
-        if (showAmount) {
-            drawTwoLineHeader(canvas, (colQtyRight + colTotalRight) / 2f, headerRect.centerY(), "المبلغ", "Amount", arHdr, enHdr, s)
+        if (showTotal) {
+            drawTwoLineHeader(canvas, (left + colTotalRight) / 2f, headerRect.centerY(), "الإجمالي", "Total", arHdr, enHdr, s)
         }
+        drawTwoLineHeader(canvas, (colTotalRight + colQtyRight) / 2f, headerRect.centerY(), "الكمية", "Qty.", arHdr, enHdr, s)
+        drawTwoLineHeader(canvas, (colQtyRight + colDescRight) / 2f, headerRect.centerY(), "التفاصيل", "Description", arHdr, enHdr, s)
 
         // Rows outer box
         canvas.drawRect(left, rowsTop, left + width, rowsBottom, borderPaint)
@@ -585,8 +589,8 @@ object InvoiceBitmapRenderer {
             val yMid = (yTop + yBot) / 2f
 
             if (i < rowCount - 1) {
-                canvas.drawLine(left + 1f * s, yBot, colDescRight - 1f * s, yBot, dottedPaint)
-                canvas.drawLine(colDescRight, yBot, colTotalRight, yBot, thinPaint)
+                canvas.drawLine(left, yBot, colQtyRight, yBot, thinPaint)
+                canvas.drawLine(colQtyRight + 1f * s, yBot, colDescRight - 1f * s, yBot, dottedPaint)
             }
 
             val line = invoice.lines.getOrNull(startIndex + i) ?: continue
@@ -595,14 +599,14 @@ object InvoiceBitmapRenderer {
                 canvas.drawRect(
                     left + 0.8f * s,
                     yTop + 0.5f * s,
-                    colTotalRight - 0.8f * s,
+                    colDescRight - 0.8f * s,
                     yBot - 0.5f * s,
                     Paint().apply { color = 0x55D7F2E3 }
                 )
             }
             if (showCheck) {
                 val boxSize = (rowH * 0.52f).coerceIn(7f * s, 11.5f * s)
-                val bx = left + 2.5f * s
+                val bx = colDescRight - boxSize - 2.5f * s
                 val by = yMid - boxSize / 2f
                 val boxRect = RectF(bx, by, bx + boxSize, by + boxSize)
                 if (line.isReceivedInWarehouse) {
@@ -622,39 +626,39 @@ object InvoiceBitmapRenderer {
             val descBase = yMid - (descPaint.fontMetrics.ascent + descPaint.fontMetrics.descent) / 2f - 1.2f * s
             val numBase = yMid - (numPaint.fontMetrics.ascent + numPaint.fontMetrics.descent) / 2f
 
-            if (line.description.isNotBlank()) {
-                val descLeftPad = if (showCheck) 14f * s else 3f * s
-                drawCenteredTextEllipsized(
-                    canvas,
-                    line.description,
-                    (left + descLeftPad + colDescRight) / 2f,
-                    descBase,
-                    (colDescRight - left - descLeftPad) - 4f * s,
-                    descPaint
-                )
-            }
-            if (line.qty.isNotBlank()) {
-                drawCenteredTextEllipsized(
-                    canvas,
-                    formatDigitsForDisplay(line.qty, settings.useArabicDigits),
-                    (colDescRight + colQtyRight) / 2f,
-                    numBase,
-                    (colQtyRight - colDescRight) - 2f * s,
-                    numPaint
-                )
-            }
-            if (showAmount) {
+            if (showTotal) {
                 val lt = line.lineTotal(settings.roundingMode)
                 if (lt != null) {
                     drawCenteredTextEllipsized(
                         canvas,
                         formatAmount(lt, settings.roundingMode, settings.useArabicDigits),
-                        (colQtyRight + colTotalRight) / 2f,
+                        (left + colTotalRight) / 2f,
                         numBase,
-                        (colTotalRight - colQtyRight) - 2f * s,
+                        (colTotalRight - left) - 2f * s,
                         numPaint
                     )
                 }
+            }
+            if (line.qty.isNotBlank()) {
+                drawCenteredTextEllipsized(
+                    canvas,
+                    formatDigitsForDisplay(line.qty, settings.useArabicDigits),
+                    (colTotalRight + colQtyRight) / 2f,
+                    numBase,
+                    (colQtyRight - colTotalRight) - 2f * s,
+                    numPaint
+                )
+            }
+            if (line.description.isNotBlank()) {
+                val descRightPad = if (showCheck) 14f * s else 3f * s
+                drawCenteredTextEllipsized(
+                    canvas,
+                    line.description,
+                    (colQtyRight + colDescRight - descRightPad) / 2f,
+                    descBase,
+                    (colDescRight - colQtyRight - descRightPad) - 4f * s,
+                    descPaint
+                )
             }
         }
 

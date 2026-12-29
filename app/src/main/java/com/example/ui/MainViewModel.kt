@@ -16,8 +16,13 @@ import com.example.data.InvoiceCellField
 import com.example.data.InvoiceLine
 import com.example.data.InvoiceRepository
 import com.example.data.PaymentType
+import com.example.data.PosActiveCell
+import com.example.data.PosCellField
+import com.example.data.PosNavDirection
 import com.example.data.PrintPaperSize
 import com.example.data.computeNextCell
+import com.example.data.computeNextPosCell
+import com.example.data.clearHeaderAndFooterSettings
 import com.example.data.createEmptyLines
 import com.example.data.formatInvoiceNumber
 import com.example.data.todayFormatted
@@ -81,7 +86,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             date = todayFormatted(),
             customerName = "",
             paymentType = PaymentType.CASH,
-            lines = createEmptyLines(42)
+            lines = createEmptyLines(3)
         )
     )
     val currentInvoice: StateFlow<Invoice> = _currentInvoice.asStateFlow()
@@ -100,6 +105,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _pendingFocusCell = MutableStateFlow<ActiveCell?>(null)
     val pendingFocusCell: StateFlow<ActiveCell?> = _pendingFocusCell.asStateFlow()
+
+    private val _posActiveCell = MutableStateFlow<PosActiveCell?>(null)
+    val posActiveCell: StateFlow<PosActiveCell?> = _posActiveCell.asStateFlow()
+
+    private val _pendingPosFocus = MutableStateFlow<PosActiveCell?>(null)
+    val pendingPosFocus: StateFlow<PosActiveCell?> = _pendingPosFocus.asStateFlow()
+
+    private var lastDeletedRow: Pair<Int, InvoiceLine>? = null
+
+    private val _lastDeletedRowAvailable = MutableStateFlow(false)
+    val lastDeletedRowAvailable: StateFlow<Boolean> = _lastDeletedRowAvailable.asStateFlow()
 
     private val _isMultiSelectMode = MutableStateFlow(false)
     val isMultiSelectMode: StateFlow<Boolean> = _isMultiSelectMode.asStateFlow()
@@ -129,12 +145,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.seedInitialItemsIfEmpty()
             val s = repository.getSettingsOnce()
-            val perPage = s.rowsPerHalf * 2
             _currentInvoice.update {
                 it.copy(
                     invoiceNumber = formatInvoiceNumber(s.nextInvoiceNumber, s.numberPaddingDigits),
                     date = todayFormatted(),
-                    lines = createEmptyLines(perPage)
+                    lines = createEmptyLines(3)
                 )
             }
             _hasUnsavedChanges.value = false
@@ -147,6 +162,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _activeLineIndex.value = null
             _activeCell.value = null
             _pendingFocusCell.value = null
+            _posActiveCell.value = null
+            _pendingPosFocus.value = null
         }
     }
 
@@ -330,6 +347,154 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _hasUnsavedChanges.value = true
     }
 
+    // --- HIGH-SPEED STRICT-RTL POS TABLE ACTIONS ---
+    fun selectPosCell(cell: PosActiveCell?) {
+        _posActiveCell.value = cell
+        val idx = cell?.let { c -> _currentInvoice.value.lines.indexOfFirst { it.id == c.lineId } }
+        _activeLineIndex.value = idx?.takeIf { it >= 0 }
+    }
+
+    fun consumePendingPosFocus() {
+        _pendingPosFocus.value = null
+    }
+
+    fun updatePosLine(
+        lineId: String,
+        description: String? = null,
+        qty: String? = null,
+        total: String? = null
+    ) {
+        _currentInvoice.update { inv ->
+            val idx = inv.lines.indexOfFirst { it.id == lineId }
+            if (idx < 0) return@update inv
+            val mutable = inv.lines.toMutableList()
+            val old = mutable[idx]
+            mutable[idx] = old.copy(
+                description = description ?: old.description,
+                qty = qty ?: old.qty,
+                manualTotal = total ?: old.manualTotal
+            )
+            inv.copy(lines = mutable)
+        }
+        _hasUnsavedChanges.value = true
+    }
+
+    fun appendPosRowAndFocus() {
+        val newLine = InvoiceLine()
+        _currentInvoice.update { inv ->
+            inv.copy(lines = inv.lines + newLine)
+        }
+        val target = PosActiveCell(newLine.id, PosCellField.DESCRIPTION)
+        _posActiveCell.value = target
+        _activeLineIndex.value = _currentInvoice.value.lines.lastIndex
+        _pendingPosFocus.value = target
+        _hasUnsavedChanges.value = true
+    }
+
+    fun navigatePosCell(fromLineId: String, fromField: PosCellField, direction: PosNavDirection) {
+        val lines = _currentInvoice.value.lines
+        val rowIndex = lines.indexOfFirst { it.id == fromLineId }
+        if (rowIndex < 0) return
+
+        val next = computeNextPosCell(
+            currentRowIndex = rowIndex,
+            currentField = fromField,
+            direction = direction,
+            totalRows = lines.size
+        )
+        if (next.shouldAppendRow) {
+            val newLine = InvoiceLine()
+            _currentInvoice.update { inv ->
+                inv.copy(lines = inv.lines + newLine)
+            }
+            val target = PosActiveCell(newLine.id, next.field)
+            _posActiveCell.value = target
+            _activeLineIndex.value = _currentInvoice.value.lines.lastIndex
+            _pendingPosFocus.value = target
+            _hasUnsavedChanges.value = true
+        } else {
+            val targetLine = lines.getOrNull(next.rowIndex) ?: return
+            val target = PosActiveCell(targetLine.id, next.field)
+            _posActiveCell.value = target
+            _activeLineIndex.value = next.rowIndex
+            _pendingPosFocus.value = target
+        }
+    }
+
+    fun deletePosRow(lineId: String) {
+        val currentLines = _currentInvoice.value.lines
+        val idx = currentLines.indexOfFirst { it.id == lineId }
+        if (idx < 0) return
+        val removed = currentLines[idx]
+        if (!removed.isBlank) {
+            lastDeletedRow = idx to removed
+            _lastDeletedRowAvailable.value = true
+        }
+
+        var focusAfter: PosActiveCell? = null
+        _currentInvoice.update { inv ->
+            val mutable = inv.lines.toMutableList()
+            val removeIdx = mutable.indexOfFirst { it.id == lineId }
+            if (removeIdx >= 0) {
+                mutable.removeAt(removeIdx)
+            }
+            if (mutable.isEmpty()) {
+                val fresh = InvoiceLine()
+                mutable.add(fresh)
+                focusAfter = PosActiveCell(fresh.id, PosCellField.DESCRIPTION)
+            } else {
+                val targetIdx = idx.coerceAtMost(mutable.lastIndex)
+                focusAfter = PosActiveCell(mutable[targetIdx].id, PosCellField.DESCRIPTION)
+            }
+            inv.copy(lines = mutable)
+        }
+        val activeId = _posActiveCell.value?.lineId
+        if (activeId == lineId) {
+            _posActiveCell.value = focusAfter
+            _activeLineIndex.value = focusAfter?.let { f ->
+                _currentInvoice.value.lines.indexOfFirst { it.id == f.lineId }.takeIf { it >= 0 }
+            }
+        }
+        _hasUnsavedChanges.value = true
+        if (!removed.isBlank) {
+            emitMessage("تم حذف الصنف \"${removed.description.ifBlank { "#${idx + 1}" }}\"")
+        }
+    }
+
+    fun undoLastDeletedPosRow() {
+        val saved = lastDeletedRow ?: return
+        val (origIdx, line) = saved
+        lastDeletedRow = null
+        _lastDeletedRowAvailable.value = false
+        _currentInvoice.update { inv ->
+            val mutable = inv.lines.toMutableList()
+            val insertAt = origIdx.coerceIn(0, mutable.size)
+            mutable.add(insertAt, line)
+            inv.copy(lines = mutable)
+        }
+        _hasUnsavedChanges.value = true
+        emitMessage("تمت استعادة الصف المحذوف")
+    }
+
+    fun toggleLineReceivedById(lineId: String) {
+        _currentInvoice.update { inv ->
+            val mutable = inv.lines.toMutableList()
+            val idx = mutable.indexOfFirst { it.id == lineId }
+            if (idx >= 0) {
+                val old = mutable[idx]
+                mutable[idx] = old.copy(isReceivedInWarehouse = !old.isReceivedInWarehouse)
+            }
+            inv.copy(lines = mutable)
+        }
+        _hasUnsavedChanges.value = true
+    }
+
+    fun clearPosFocus() {
+        _posActiveCell.value = null
+        _pendingPosFocus.value = null
+        _activeLineIndex.value = null
+    }
+
     fun toggleLineReceived(index: Int) {
         val perPage = settings.value.rowsPerHalf.coerceIn(10, 30) * 2
         _currentInvoice.update { inv ->
@@ -484,20 +649,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun createNewInvoice() {
         viewModelScope.launch {
             val s = repository.getSettingsOnce()
-            val perPage = s.rowsPerHalf.coerceIn(10, 30) * 2
             val num = formatInvoiceNumber(s.nextInvoiceNumber, s.numberPaddingDigits)
+            val freshLines = createEmptyLines(3)
             _currentInvoice.value = Invoice(
                 id = 0L,
                 invoiceNumber = num,
                 date = todayFormatted(),
                 customerName = "",
                 paymentType = PaymentType.CASH,
-                lines = createEmptyLines(perPage)
+                lines = freshLines
             )
             _currentPageIndex.value = 0
             _activeLineIndex.value = null
             _activeCell.value = null
             _pendingFocusCell.value = null
+            _posActiveCell.value = null
+            _pendingPosFocus.value = null
+            lastDeletedRow = null
+            _lastDeletedRowAvailable.value = false
             _isMultiSelectMode.value = false
             _selectedLineIndices.value = emptySet()
             _hasUnsavedChanges.value = false
@@ -507,34 +676,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadSampleInvoice() {
-        val perPage = settings.value.rowsPerHalf.coerceIn(10, 30) * 2
         val sampleEntries = listOf(
-            Triple("2", "بسكوت ولد", "2400"),
-            Triple("2", "تمرية عائلي", "3000"),
-            Triple("3", "بسكوت أبو مية", "300"),
+            Triple("2", "بسكوت ولد", "1200"),
+            Triple("2", "تمرية عائلي", "1500"),
+            Triple("3", "بسكوت أبو مية", "100"),
             Triple("1", "دهنة الماس", "2500"),
-            Triple("5", "فول", "2250"),
-            Triple("2", "بازاليا", "1000"),
+            Triple("5", "فول", "450"),
+            Triple("2", "بازاليا", "500"),
             Triple("1", "قمرية صغير علب", "800"),
             Triple("1", "طعمية كبير علب", "1100"),
             Triple("1", "حليب بيبي صغير", "950"),
             Triple("1", "أناناس", "1300"),
             Triple("1", "خوخ", "1200"),
-            Triple("4", "راني منوع", "1400"),
+            Triple("4", "راني منوع", "350"),
             Triple("1", "حليب موز صغير", "600"),
             Triple("1", "حليب موز كبير", "1000"),
-            Triple("5", "حليب الأخضر", "2000"),
-            Triple("5", "سويس رول عدد 12", "3750"),
+            Triple("5", "حليب الأخضر", "400"),
+            Triple("5", "سويس رول عدد 12", "750"),
             Triple("1", "حليب يمني", "1600"),
-            Triple("3", "عصير أبو مية", "300"),
-            Triple("10", "زبادي", "2500"),
-            Triple("5", "فاخر زجاج", "4500")
+            Triple("3", "عصير أبو مية", "100"),
+            Triple("10", "زبادي", "250"),
+            Triple("5", "فاخر زجاج", "900")
         )
-        val lines = MutableList(perPage) { i ->
-            sampleEntries.getOrNull(i)?.let { (q, d, amt) ->
-                InvoiceLine(qty = q, description = d, manualTotal = amt)
-            } ?: InvoiceLine()
-        }
+        val lines = sampleEntries.map { (q, d, unitPrice) ->
+            InvoiceLine(qty = q, description = d, price = unitPrice)
+        } + InvoiceLine()
         _currentInvoice.update {
             it.copy(
                 customerName = "معيض الضبياني",
@@ -543,8 +709,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         _currentPageIndex.value = 0
+        _posActiveCell.value = null
         _hasUnsavedChanges.value = true
-        emitMessage("تم تحميل بيانات تجريبية لمعاينة التصميم")
+        emitMessage("تم تحميل بيانات تجريبية جاهزة للإدخال والحساب")
     }
 
     /**
@@ -573,16 +740,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openInvoiceFromArchive(invoiceId: Long, goToPreview: Boolean = false) {
         viewModelScope.launch {
-            val perPage = settings.value.rowsPerHalf.coerceIn(10, 30) * 2
-            val loaded = repository.getInvoiceById(invoiceId, perPage) ?: return@launch
-            val pageAligned = ((loaded.lines.size.coerceAtLeast(1) - 1) / perPage + 1) * perPage
-            val paddedLines = loaded.lines.toMutableList()
-            while (paddedLines.size < pageAligned) paddedLines.add(InvoiceLine())
-            _currentInvoice.value = loaded.copy(lines = paddedLines)
+            val loaded = repository.getInvoiceById(invoiceId, 0) ?: return@launch
+            val lastFilled = loaded.lines.indexOfLast { !it.isBlank }
+            val trimmed = if (lastFilled >= 0) {
+                loaded.lines.take(lastFilled + 1) + InvoiceLine()
+            } else {
+                createEmptyLines(3)
+            }
+            _currentInvoice.value = loaded.copy(lines = trimmed)
             _currentPageIndex.value = 0
             _activeLineIndex.value = null
             _activeCell.value = null
             _pendingFocusCell.value = null
+            _posActiveCell.value = null
+            _pendingPosFocus.value = null
             _isMultiSelectMode.value = false
             _selectedLineIndices.value = emptySet()
             _hasUnsavedChanges.value = false
@@ -593,22 +764,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun duplicateInvoice(invoiceId: Long) {
         viewModelScope.launch {
             val s = repository.getSettingsOnce()
-            val perPage = s.rowsPerHalf.coerceIn(10, 30) * 2
-            val source = repository.getInvoiceById(invoiceId, perPage) ?: return@launch
+            val source = repository.getInvoiceById(invoiceId, 0) ?: return@launch
             val nextNum = formatInvoiceNumber(s.nextInvoiceNumber, s.numberPaddingDigits)
-            val pageAligned = ((source.lines.size.coerceAtLeast(1) - 1) / perPage + 1) * perPage
-            val padded = source.lines.toMutableList()
-            while (padded.size < pageAligned) padded.add(InvoiceLine())
+            val lastFilled = source.lines.indexOfLast { !it.isBlank }
+            val trimmed = if (lastFilled >= 0) {
+                source.lines.take(lastFilled + 1) + InvoiceLine()
+            } else {
+                createEmptyLines(3)
+            }
             _currentInvoice.value = source.copy(
                 id = 0L,
                 invoiceNumber = nextNum,
                 date = todayFormatted(),
-                lines = padded,
+                lines = trimmed,
                 updatedAt = System.currentTimeMillis()
             )
             _currentPageIndex.value = 0
             _activeLineIndex.value = null
             _activeCell.value = null
+            _posActiveCell.value = null
+            _pendingPosFocus.value = null
             _isMultiSelectMode.value = false
             _selectedLineIndices.value = emptySet()
             _hasUnsavedChanges.value = true
@@ -662,6 +837,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 while (list.size < aligned) list.add(InvoiceLine())
                 inv.copy(lines = list)
             }
+        }
+    }
+
+    fun clearHeaderAndFooter() {
+        viewModelScope.launch {
+            val cleared = clearHeaderAndFooterSettings(settings.value)
+            repository.saveSettings(cleared)
+            emitMessage("تم إفراغ ترويسة وتذييل الفاتورة")
         }
     }
 

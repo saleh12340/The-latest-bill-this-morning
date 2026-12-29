@@ -270,4 +270,111 @@ class InvoiceLogicTest {
             db.close()
         }
     }
+
+    @Test
+    fun posStrictRtlNavigation_autoAppendsRowAtLastTotal_andSkipsNonEditable() {
+        val totalRows = 3
+
+        // Row 0: DESCRIPTION -> QTY -> TOTAL -> Row 1 DESCRIPTION
+        val toQty = com.example.data.computeNextPosCell(0, com.example.data.PosCellField.DESCRIPTION, com.example.data.PosNavDirection.NEXT, totalRows)
+        assertEquals(0, toQty.rowIndex)
+        assertEquals(com.example.data.PosCellField.QTY, toQty.field)
+        assertEquals(false, toQty.shouldAppendRow)
+
+        val toTotal = com.example.data.computeNextPosCell(0, com.example.data.PosCellField.QTY, com.example.data.PosNavDirection.NEXT, totalRows)
+        assertEquals(0, toTotal.rowIndex)
+        assertEquals(com.example.data.PosCellField.TOTAL, toTotal.field)
+        assertEquals(false, toTotal.shouldAppendRow)
+
+        val toRow1 = com.example.data.computeNextPosCell(0, com.example.data.PosCellField.TOTAL, com.example.data.PosNavDirection.NEXT, totalRows)
+        assertEquals(1, toRow1.rowIndex)
+        assertEquals(com.example.data.PosCellField.DESCRIPTION, toRow1.field)
+        assertEquals(false, toRow1.shouldAppendRow)
+
+        // Last row TOTAL + Next -> signals auto-new row and jumps to DESCRIPTION of new row
+        val autoNew = com.example.data.computeNextPosCell(2, com.example.data.PosCellField.TOTAL, com.example.data.PosNavDirection.NEXT, totalRows)
+        assertEquals(3, autoNew.rowIndex)
+        assertEquals(com.example.data.PosCellField.DESCRIPTION, autoNew.field)
+        assertTrue(autoNew.shouldAppendRow)
+
+        // Backward navigation wraps cleanly to previous row's TOTAL
+        val prevRowTotal = com.example.data.computeNextPosCell(1, com.example.data.PosCellField.DESCRIPTION, com.example.data.PosNavDirection.PREV, totalRows)
+        assertEquals(0, prevRowTotal.rowIndex)
+        assertEquals(com.example.data.PosCellField.TOTAL, prevRowTotal.field)
+    }
+
+    @Test
+    fun clearHeaderAndFooter_emptiesTextsAndLogosButPreservesInvoiceConfig() {
+        val original = AppSettings(
+            shopNameAr = "محلات فايز مثنى",
+            customLogoPath = "/data/logo.png",
+            footerRightText = "البضاعة لا ترد",
+            footerLeftText = "أوافق على السعر",
+            currencySymbol = "ر.س",
+            nextInvoiceNumber = 777,
+            rowsPerHalf = 22
+        )
+        val cleared = com.example.data.clearHeaderAndFooterSettings(original)
+        assertEquals("", cleared.shopNameAr)
+        assertEquals("", cleared.shopSubtitleAr)
+        assertEquals("", cleared.shopNameEn)
+        assertEquals("", cleared.logoArchText)
+        assertEquals("", cleared.logoMonogram)
+        assertEquals("", cleared.customLogoPath)
+        assertEquals("", cleared.bannerTitle)
+        assertEquals("", cleared.footerRightText)
+        assertEquals("", cleared.footerLeftText)
+        assertEquals("", cleared.sellerSignatureLabel)
+        assertEquals("", cleared.buyerSignatureLabel)
+        assertEquals(false, cleared.showSidePrinterText)
+        assertEquals(false, cleared.showPaymentDetails)
+        // Operational settings remain intact
+        assertEquals("ر.س", cleared.currencySymbol)
+        assertEquals(777, cleared.nextInvoiceNumber)
+        assertEquals(22, cleared.rowsPerHalf)
+    }
+
+    @Test
+    fun posCalculation_handlesArabicDigits_loneDots_andCleanDecimalFormatting() {
+        // Crash-free parsing for empty, lone dots, bidi chars, and Arabic numerals
+        assertEquals(0.0, com.example.data.parseDecimalOrZero(""), 0.0001)
+        assertEquals(0.0, com.example.data.parseDecimalOrZero("."), 0.0001)
+        assertEquals(0.0, com.example.data.parseDecimalOrZero("٫"), 0.0001)
+        assertEquals(0.0, com.example.data.parseDecimalOrZero("-."), 0.0001)
+        assertEquals(0.0, com.example.data.parseDecimalOrZero("abc"), 0.0001)
+        assertEquals(123.5, com.example.data.parseDecimalOrZero("\u200F١٢٣٫٥\u200E"), 0.0001)
+
+        // Clean decimal formatting: strip .00 on integers, keep up to 2 decimals on fractions
+        assertEquals("10", com.example.data.formatCleanDecimal(10.0))
+        assertEquals("12.5", com.example.data.formatCleanDecimal(12.50))
+        assertEquals("12.35", com.example.data.formatCleanDecimal(12.345))
+        assertEquals("0", com.example.data.formatCleanDecimal(-0.0))
+        assertEquals("١٢.٥", com.example.data.formatCleanDecimal(12.5, useArabicDigits = true))
+
+        // Live invoice totals including totalQuantity with Arabic decimals & lone dots
+        val invoice = Invoice(
+            lines = listOf(
+                InvoiceLine(qty = "٢٫٥", description = "فول", price = "٤٠٠"),
+                InvoiceLine(qty = ".", description = "تجربة فارغة", price = "500"),
+                InvoiceLine(qty = "3", description = "زبادي", price = "250.50")
+            )
+        )
+        assertEquals(5.5, invoice.totalQuantity(NumberRounding.TWO_DECIMALS), 0.0001)
+        assertEquals(1751.5, invoice.grandTotal(NumberRounding.TWO_DECIMALS), 0.0001)
+    }
+
+    @Test
+    fun posSampleAndLegacyPrice_updateCleanlyWithoutDataLoss() {
+        val line = InvoiceLine(qty = "2", description = "سكر", price = "350", manualTotal = "")
+        assertEquals(700.0, line.lineTotal(NumberRounding.TWO_DECIMALS)!!, 0.0001)
+
+        // Legacy row with manualTotal only still preserves its total until qty/price changes
+        val legacyLine = InvoiceLine(qty = "1", description = "بند قديم", price = "", manualTotal = "1500")
+        assertEquals(1500.0, legacyLine.lineTotal(NumberRounding.TWO_DECIMALS)!!, 0.0001)
+
+        val invoice = Invoice(lines = listOf(line, legacyLine))
+        assertEquals(2, invoice.filledItemsCount())
+        assertEquals(3.0, invoice.totalQuantity(NumberRounding.TWO_DECIMALS), 0.0001)
+        assertEquals(2200.0, invoice.grandTotal(NumberRounding.TWO_DECIMALS), 0.0001)
+    }
 }

@@ -108,6 +108,80 @@ data class ActiveCell(
     val field: InvoiceCellField
 )
 
+enum class PosCellField {
+    DESCRIPTION,
+    QTY,
+    TOTAL
+}
+
+data class PosActiveCell(
+    val lineId: String,
+    val field: PosCellField
+)
+
+enum class PosNavDirection {
+    NEXT,
+    PREV,
+    UP,
+    DOWN
+}
+
+data class PosNavigationTarget(
+    val rowIndex: Int,
+    val field: PosCellField,
+    val shouldAppendRow: Boolean = false
+)
+
+/**
+ * Pure strict-RTL navigation for the Excel/POS invoice entry table.
+ * Physically left -> right: [ حذف | الإجمالي | الكمية | التفاصيل | # ]
+ * Editable RTL sequence (right -> left): DESCRIPTION -> QTY -> TOTAL -> next row DESCRIPTION.
+ * Skips non-editable cells (# row index, delete button).
+ */
+fun computeNextPosCell(
+    currentRowIndex: Int,
+    currentField: PosCellField,
+    direction: PosNavDirection,
+    totalRows: Int
+): PosNavigationTarget {
+    val safeTotal = totalRows.coerceAtLeast(1)
+    val safeRow = currentRowIndex.coerceIn(0, safeTotal - 1)
+    val fields = listOf(PosCellField.DESCRIPTION, PosCellField.QTY, PosCellField.TOTAL)
+    val fieldIdx = fields.indexOf(currentField)
+
+    return when (direction) {
+        PosNavDirection.NEXT -> {
+            if (fieldIdx < fields.lastIndex) {
+                PosNavigationTarget(safeRow, fields[fieldIdx + 1])
+            } else if (safeRow < safeTotal - 1) {
+                PosNavigationTarget(safeRow + 1, PosCellField.DESCRIPTION)
+            } else {
+                // Standing on TOTAL of the very last row -> caller appends a new row & focuses DESCRIPTION
+                PosNavigationTarget(safeRow + 1, PosCellField.DESCRIPTION, shouldAppendRow = true)
+            }
+        }
+        PosNavDirection.PREV -> {
+            if (fieldIdx > 0) {
+                PosNavigationTarget(safeRow, fields[fieldIdx - 1])
+            } else if (safeRow > 0) {
+                PosNavigationTarget(safeRow - 1, PosCellField.TOTAL)
+            } else {
+                PosNavigationTarget(0, PosCellField.DESCRIPTION)
+            }
+        }
+        PosNavDirection.UP -> {
+            PosNavigationTarget((safeRow - 1).coerceAtLeast(0), currentField)
+        }
+        PosNavDirection.DOWN -> {
+            if (safeRow < safeTotal - 1) {
+                PosNavigationTarget(safeRow + 1, currentField)
+            } else {
+                PosNavigationTarget(safeRow + 1, currentField, shouldAppendRow = true)
+            }
+        }
+    }
+}
+
 enum class CellNavDirection {
     LEFT,
     RIGHT,
@@ -248,6 +322,14 @@ data class Invoice(
     fun filledItemsCount(): Int = lines.count { !it.isBlank }
 
     fun receivedItemsCount(): Int = lines.count { !it.isBlank && it.isReceivedInWarehouse }
+
+    fun totalQuantity(rounding: NumberRounding = NumberRounding.TWO_DECIMALS): Double {
+        var sum = 0.0
+        for (line in lines) {
+            sum += parseDecimalOrZero(line.qty)
+        }
+        return applyRounding(sum, rounding)
+    }
 }
 
 data class AppSettings(
@@ -290,6 +372,33 @@ data class AppSettings(
     val useArabicDigits: Boolean = false,
     val showWarehouseCheckmarks: Boolean = true,
     val includeWarehouseChecksInExport: Boolean = false
+)
+
+/**
+ * Clears every invoice header and footer text/logo field in one tap while preserving
+ * invoice numbering, currency, rounding, font, ink color, and rows configuration.
+ */
+fun clearHeaderAndFooterSettings(current: AppSettings): AppSettings = current.copy(
+    shopNameAr = "",
+    shopSubtitleAr = "",
+    shopAddressAr = "",
+    shopPhoneAr = "",
+    shopNameEn = "",
+    shopSubtitleEn = "",
+    shopAddressEn = "",
+    shopPhoneEn = "",
+    logoArchText = "",
+    logoMonogram = "",
+    customLogoPath = "",
+    bannerTitle = "",
+    footerRightText = "",
+    footerLeftText = "",
+    sellerSignatureLabel = "",
+    buyerSignatureLabel = "",
+    sidePrinterText = "",
+    showSidePrinterText = false,
+    paymentDetailsText = "",
+    showPaymentDetails = false
 )
 
 data class CustomerSuggestion(
@@ -345,9 +454,30 @@ fun formatDigitsForDisplay(input: String, useArabicDigits: Boolean): String =
     if (useArabicDigits) toArabicIndicDigits(input) else input
 
 fun parseDecimalOrNull(raw: String): Double? {
-    val cleaned = normalizeDigits(raw).trim()
-    if (cleaned.isEmpty()) return null
+    val cleaned = normalizeDigits(raw)
+        .replace(Regex("[\\u200E\\u200F\\u061C\\u202A-\\u202E\\u2066-\\u2069\\s]"), "")
+    if (cleaned.isEmpty() || cleaned == "." || cleaned == "-" || cleaned == "+" || cleaned == "-." || cleaned == "+.") {
+        return null
+    }
     return cleaned.toDoubleOrNull()?.takeIf { it.isFinite() }
+}
+
+/**
+ * Crash-safe numeric parser for live POS calculation: treats empty, lone dots,
+ * and malformed text strictly as 0.0 without throwing NumberFormatException.
+ */
+fun parseDecimalOrZero(raw: String): Double = parseDecimalOrNull(raw) ?: 0.0
+
+/**
+ * Clean decimal formatter for POS cells and sticky footer: hides trailing ".00" on whole
+ * numbers and rounds fractional values cleanly to 2 decimal places (HALF_UP).
+ */
+fun formatCleanDecimal(value: Double, useArabicDigits: Boolean = false): String {
+    if (!value.isFinite()) return formatDigitsForDisplay("0", useArabicDigits)
+    val bd = BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros()
+    val plain = bd.toPlainString()
+    val normalized = if (plain == "-0" || plain.isEmpty()) "0" else plain
+    return formatDigitsForDisplay(normalized, useArabicDigits)
 }
 
 fun applyRounding(value: Double, rounding: NumberRounding): Double {
@@ -381,4 +511,4 @@ fun formatInvoiceNumber(number: Int, padding: Int): String =
     number.coerceAtLeast(1).toString().padStart(padding.coerceIn(1, 8), '0')
 
 fun createEmptyLines(count: Int): List<InvoiceLine> =
-    List(count.coerceAtLeast(20)) { InvoiceLine() }
+    List(count.coerceAtLeast(1)) { InvoiceLine() }

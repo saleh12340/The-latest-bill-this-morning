@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -59,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -85,16 +87,16 @@ fun InvoiceApp(vm: MainViewModel = viewModel()) {
     val catalogItems by vm.catalogItems.collectAsStateWithLifecycle()
     val destination by vm.currentDestination.collectAsStateWithLifecycle()
     val pageIndex by vm.currentPageIndex.collectAsStateWithLifecycle()
-    val activeLineIndex by vm.activeLineIndex.collectAsStateWithLifecycle()
-    val activeCell by vm.activeCell.collectAsStateWithLifecycle()
-    val pendingFocusCell by vm.pendingFocusCell.collectAsStateWithLifecycle()
-    val isMultiSelectMode by vm.isMultiSelectMode.collectAsStateWithLifecycle()
-    val selectedLineIndices by vm.selectedLineIndices.collectAsStateWithLifecycle()
+    val posActiveCell by vm.posActiveCell.collectAsStateWithLifecycle()
+    val pendingPosFocus by vm.pendingPosFocus.collectAsStateWithLifecycle()
+    val undoDeleteAvailable by vm.lastDeletedRowAvailable.collectAsStateWithLifecycle()
     val isSaving by vm.isSaving.collectAsStateWithLifecycle()
     val hasUnsavedChanges by vm.hasUnsavedChanges.collectAsStateWithLifecycle()
     val zoomScale by vm.zoomScale.collectAsStateWithLifecycle()
     val paperSize by vm.selectedPaperSize.collectAsStateWithLifecycle()
     val isExporting by vm.isExporting.collectAsStateWithLifecycle()
+
+    val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     val snackbarHostState = remember { SnackbarHostState() }
     var showPrintDialog by remember { mutableStateOf(false) }
@@ -180,7 +182,7 @@ fun InvoiceApp(vm: MainViewModel = viewModel()) {
                     }
                 },
                 bottomBar = {
-                    if (!useRail) {
+                    if (!useRail && !(destination == AppDestination.EDITOR && isImeVisible)) {
                         NavigationBar(
                             containerColor = MaterialTheme.colorScheme.surface,
                             windowInsets = WindowInsets.navigationBars
@@ -234,44 +236,27 @@ fun InvoiceApp(vm: MainViewModel = viewModel()) {
                         when (destination) {
                             AppDestination.EDITOR -> EditorScreen(
                                 invoice = invoice,
-                                pageIndex = pageIndex,
                                 settings = settings,
-                                zoomScale = zoomScale,
-                                activeLineIndex = activeLineIndex,
-                                activeCell = activeCell,
-                                pendingFocusCell = pendingFocusCell,
-                                isMultiSelectMode = isMultiSelectMode,
-                                selectedLineIndices = selectedLineIndices,
+                                posActiveCell = posActiveCell,
+                                pendingPosFocus = pendingPosFocus,
                                 isSaving = isSaving,
                                 hasUnsavedChanges = hasUnsavedChanges,
+                                undoDeleteAvailable = undoDeleteAvailable,
                                 customerSuggestions = customers,
                                 itemSuggestions = catalogItems,
-                                pageFilledItemsCount = vm::pageFilledItemsCount,
-                                onSelectPage = vm::selectPage,
-                                onAddPage = { vm.addNewPage(focusFirstRow = true) },
-                                onDeletePage = { vm.deletePage(it) },
-                                onZoomChange = vm::setZoom,
                                 onDateChange = vm::updateDate,
                                 onInvoiceNumberChange = vm::updateInvoiceNumber,
                                 onPaymentTypeChange = vm::updatePaymentType,
                                 onCustomerNameChange = vm::updateCustomerName,
-                                onSelectLine = vm::selectLine,
-                                onSelectCell = vm::selectCell,
-                                onNavigateCell = vm::navigateCell,
-                                onConsumePendingFocus = vm::consumePendingFocusCell,
-                                onFocusFirstEmptyLine = vm::focusFirstEmptyOrNewLine,
-                                onToggleMultiSelectMode = { vm.toggleMultiSelectMode() },
-                                onToggleRowSelection = vm::toggleRowSelection,
-                                onSelectAllFilledRows = vm::selectAllFilledRows,
-                                onDeleteSelectedRows = vm::deleteSelectedRows,
-                                onUpdateLine = vm::updateLine,
-                                onToggleLineReceived = vm::toggleLineReceived,
+                                onSelectPosCell = vm::selectPosCell,
+                                onConsumePendingPosFocus = vm::consumePendingPosFocus,
+                                onUpdatePosLine = vm::updatePosLine,
+                                onNavigatePosCell = vm::navigatePosCell,
+                                onAppendPosRow = vm::appendPosRowAndFocus,
+                                onDeletePosRow = vm::deletePosRow,
+                                onUndoDeleteRow = vm::undoLastDeletedPosRow,
+                                onToggleLineReceivedById = vm::toggleLineReceivedById,
                                 onMarkAllReceived = vm::markAllLinesReceived,
-                                onAdvanceFromLine = vm::advanceFromLine,
-                                onInsertRowAbove = vm::insertRowAboveActive,
-                                onMoveRowUp = { vm.moveActiveRow(-1) },
-                                onMoveRowDown = { vm.moveActiveRow(1) },
-                                onDeleteRow = vm::deleteActiveRow,
                                 onDeleteCurrentInvoice = {
                                     if (invoice.id > 0L) vm.deleteInvoice(invoice.id)
                                     else vm.createNewInvoice()
@@ -279,11 +264,12 @@ fun InvoiceApp(vm: MainViewModel = viewModel()) {
                                 onNewInvoice = vm::createNewInvoice,
                                 onLoadSample = vm::loadSampleInvoice,
                                 onSaveInvoice = { vm.saveCurrentInvoice() },
+                                onOpenPreview = { vm.navigateTo(AppDestination.PREVIEW) },
                                 onOpenPrintDialog = { showPrintDialog = true },
                                 onSavePdf = { vm.exportAndSavePdf(context) },
                                 onSavePng = { vm.exportAndSavePng(context) },
                                 onShareWhatsApp = { vm.shareInvoiceImage(context, preferWhatsApp = true) },
-                                onOpenSettings = { vm.navigateTo(AppDestination.SETTINGS) }
+                                onSharePdf = { vm.shareInvoicePdf(context, preferWhatsApp = false) }
                             )
 
                             AppDestination.PREVIEW -> PreviewScreen(
@@ -323,6 +309,7 @@ fun InvoiceApp(vm: MainViewModel = viewModel()) {
                                 onUpdateSettings = vm::updateSettings,
                                 onPickLogo = vm::importCustomLogo,
                                 onPickBackground = vm::importCustomBackground,
+                                onClearHeaderFooter = vm::clearHeaderAndFooter,
                                 onResetDefault = vm::resetSettingsToDefault,
                                 onBack = { vm.navigateTo(AppDestination.EDITOR) }
                             )

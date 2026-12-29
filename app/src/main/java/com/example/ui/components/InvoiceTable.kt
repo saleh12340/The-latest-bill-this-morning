@@ -307,11 +307,11 @@ private fun InvoiceHalfTable(
     onAdvanceFromLine: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Simplified 3-column layout (Price column removed permanently): Description | Qty | Amount
-    val showAmount = settings.showTotalColumn
-    val descWeight = if (showAmount) 2.55f else 3.45f
-    val qtyWeight = 0.68f
-    val amountWeight = 1.05f
+    // 3-column layout: physically LEFT -> RIGHT = Total | Qty | Description
+    val showTotal = settings.showTotalColumn
+    val totalWeight = if (showTotal) 1.05f else 0f
+    val qtyWeight = 0.72f
+    val descWeight = if (showTotal) 2.55f else 3.45f
 
     Column(modifier = modifier) {
         // Double-bordered rounded header row
@@ -324,31 +324,31 @@ private fun InvoiceHalfTable(
             border = BorderStroke(1.1.dp, InkBlack)
         ) {
             Row(modifier = Modifier.fillMaxSize()) {
+                if (showTotal) {
+                    TableHeaderCell(
+                        arLabel = "الإجمالي",
+                        enLabel = "Total",
+                        modifier = Modifier
+                            .weight(totalWeight)
+                            .fillMaxHeight()
+                    )
+                    VerticalTableDivider()
+                }
                 TableHeaderCell(
-                    arLabel = "التفاصيـــــل",
-                    enLabel = "Description",
-                    modifier = Modifier
-                        .weight(descWeight)
-                        .fillMaxHeight()
-                )
-                VerticalTableDivider()
-                TableHeaderCell(
-                    arLabel = "العدد",
+                    arLabel = "الكمية",
                     enLabel = "Qty.",
                     modifier = Modifier
                         .weight(qtyWeight)
                         .fillMaxHeight()
                 )
-                if (showAmount) {
-                    VerticalTableDivider()
-                    TableHeaderCell(
-                        arLabel = "المبلغ",
-                        enLabel = "Amount",
-                        modifier = Modifier
-                            .weight(amountWeight)
-                            .fillMaxHeight()
-                    )
-                }
+                VerticalTableDivider()
+                TableHeaderCell(
+                    arLabel = "التفاصيل",
+                    enLabel = "Description",
+                    modifier = Modifier
+                        .weight(descWeight)
+                        .fillMaxHeight()
+                )
             }
         }
 
@@ -371,10 +371,10 @@ private fun InvoiceHalfTable(
                 InvoiceGridRow(
                     globalIndex = globalIndex,
                     line = line,
-                    showAmount = showAmount,
+                    showAmount = showTotal,
                     descWeight = descWeight,
                     qtyWeight = qtyWeight,
-                    amountWeight = amountWeight,
+                    amountWeight = totalWeight,
                     settings = settings,
                     handwritingFont = handwritingFont,
                     inkColor = inkColor,
@@ -605,7 +605,60 @@ private fun InvoiceGridRow(
             },
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Description cell with dotted bottom rule
+        // Physical LEFT -> RIGHT order: الإجمالي | الكمية | التفاصيل
+        if (showAmount) {
+            val editAmountText = line.amountInputText(settings.roundingMode)
+            val displayAmountText = line.lineTotal(settings.roundingMode)?.let {
+                formatAmount(it, settings.roundingMode, settings.useArabicDigits)
+            } ?: ""
+            NumericCell(
+                rawValue = editAmountText,
+                displayValue = displayAmountText,
+                editable = editable && !isMultiSelectMode,
+                isFocusedField = editable && activeCellField == InvoiceCellField.AMOUNT,
+                fontFamily = handwritingFont,
+                fontSize = numFontSize,
+                inkColor = inkColor,
+                isLast = isLast,
+                tag = "cell_amount_$globalIndex",
+                focusRequester = requesterFor(ActiveCell(globalIndex, InvoiceCellField.AMOUNT)),
+                onFocus = { onSelectField(InvoiceCellField.AMOUNT) },
+                onValueChange = { typed ->
+                    onUpdate(null, null, null, typed)
+                },
+                onNavigate = { dir -> onNavigate(InvoiceCellField.AMOUNT, dir) },
+                onNext = { onNavigate(InvoiceCellField.AMOUNT, CellNavDirection.ENTER_NEXT) },
+                modifier = Modifier
+                    .weight(amountWeight)
+                    .fillMaxHeight()
+            )
+            VerticalTableDivider()
+        }
+
+        // Middle column: Qty (الكمية)
+        NumericCell(
+            rawValue = line.qty,
+            displayValue = formatDigitsForDisplay(line.qty, settings.useArabicDigits),
+            editable = editable && !isMultiSelectMode,
+            isFocusedField = editable && activeCellField == InvoiceCellField.QTY,
+            fontFamily = handwritingFont,
+            fontSize = numFontSize,
+            inkColor = inkColor,
+            isLast = isLast,
+            tag = "cell_qty_$globalIndex",
+            focusRequester = requesterFor(ActiveCell(globalIndex, InvoiceCellField.QTY)),
+            onFocus = { onSelectField(InvoiceCellField.QTY) },
+            onValueChange = { onUpdate(it, null, null, null) },
+            onNavigate = { dir -> onNavigate(InvoiceCellField.QTY, dir) },
+            onNext = { onNavigate(InvoiceCellField.QTY, CellNavDirection.ENTER_NEXT) },
+            modifier = Modifier
+                .weight(qtyWeight)
+                .fillMaxHeight()
+        )
+
+        VerticalTableDivider()
+
+        // Right column: Description (التفاصيل) with dotted bottom rule
         Box(
             modifier = Modifier
                 .weight(descWeight)
@@ -642,7 +695,7 @@ private fun InvoiceGridRow(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = leftPadDp, end = 3.dp, bottom = if (editable) 2.dp else 1.dp)
+                        .padding(start = 3.dp, end = leftPadDp, bottom = if (editable) 2.dp else 1.dp)
                         .focusRequester(requesterFor(ActiveCell(globalIndex, InvoiceCellField.DESCRIPTION)))
                         .onPreviewKeyEvent { event ->
                             if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -701,17 +754,17 @@ private fun InvoiceGridRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = leftPadDp, end = 2.dp, bottom = 1.dp)
+                        .padding(start = 2.dp, end = leftPadDp, bottom = 1.dp)
                 )
             }
 
-            // Multi-select checkbox (for bulk row deletion) OR Warehouse receiving checkbox
+            // Multi-select checkbox OR Warehouse receiving checkbox placed on outer RIGHT edge
             val checkBoxSize = if (editable) 12.dp else 8.dp
             if (showMultiCheckbox) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = 2.5.dp)
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 2.5.dp)
                         .width(checkBoxSize)
                         .height(checkBoxSize)
                         .background(
@@ -741,8 +794,8 @@ private fun InvoiceGridRow(
             } else if (showCheckmark) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = 2.5.dp)
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 2.5.dp)
                         .width(checkBoxSize)
                         .height(checkBoxSize)
                         .background(
@@ -788,7 +841,6 @@ private fun InvoiceGridRow(
                                 )
                             },
                             onClick = {
-                                // Preserve catalog defaultPrice silently in line.price (hidden from table)
                                 val nextPrice = line.price.ifBlank { item.defaultPrice }
                                 descState = TextFieldValue(item.name, TextRange(item.name.length))
                                 onUpdate(null, item.name, nextPrice.ifBlank { null }, null)
@@ -816,60 +868,6 @@ private fun InvoiceGridRow(
                     )
                 }
             }
-        }
-
-        VerticalTableDivider()
-
-        // Qty cell (auto-selects all text on focus, full arrow-key navigation)
-        NumericCell(
-            rawValue = line.qty,
-            displayValue = formatDigitsForDisplay(line.qty, settings.useArabicDigits),
-            editable = editable && !isMultiSelectMode,
-            isFocusedField = editable && activeCellField == InvoiceCellField.QTY,
-            fontFamily = handwritingFont,
-            fontSize = numFontSize,
-            inkColor = inkColor,
-            isLast = isLast,
-            tag = "cell_qty_$globalIndex",
-            focusRequester = requesterFor(ActiveCell(globalIndex, InvoiceCellField.QTY)),
-            onFocus = { onSelectField(InvoiceCellField.QTY) },
-            onValueChange = { onUpdate(it, null, null, null) },
-            onNavigate = { dir -> onNavigate(InvoiceCellField.QTY, dir) },
-            onNext = { onNavigate(InvoiceCellField.QTY, CellNavDirection.ENTER_NEXT) },
-            modifier = Modifier
-                .weight(qtyWeight)
-                .fillMaxHeight()
-        )
-
-        // Editable Amount cell (replaces unit price column; supports direct entry OR legacy qty*price!)
-        if (showAmount) {
-            VerticalTableDivider()
-            val editAmountText = line.amountInputText(settings.roundingMode)
-            val displayAmountText = line.lineTotal(settings.roundingMode)?.let {
-                formatAmount(it, settings.roundingMode, settings.useArabicDigits)
-            } ?: ""
-            NumericCell(
-                rawValue = editAmountText,
-                displayValue = displayAmountText,
-                editable = editable && !isMultiSelectMode,
-                isFocusedField = editable && activeCellField == InvoiceCellField.AMOUNT,
-                fontFamily = handwritingFont,
-                fontSize = numFontSize,
-                inkColor = inkColor,
-                isLast = isLast,
-                tag = "cell_amount_$globalIndex",
-                focusRequester = requesterFor(ActiveCell(globalIndex, InvoiceCellField.AMOUNT)),
-                onFocus = { onSelectField(InvoiceCellField.AMOUNT) },
-                onValueChange = { typed ->
-                    // User directly entered the line amount; keep legacy unit price untouched unless cleared
-                    onUpdate(null, null, null, typed)
-                },
-                onNavigate = { dir -> onNavigate(InvoiceCellField.AMOUNT, dir) },
-                onNext = { onNavigate(InvoiceCellField.AMOUNT, CellNavDirection.ENTER_NEXT) },
-                modifier = Modifier
-                    .weight(amountWeight)
-                    .fillMaxHeight()
-            )
         }
     }
 }

@@ -68,6 +68,7 @@ fun SettingsScreen(
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
     onPickLogo: (Uri) -> Unit,
     onPickBackground: (Uri) -> Unit,
+    onClearHeaderFooter: () -> Unit,
     onResetDefault: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -397,6 +398,24 @@ fun SettingsScreen(
                 checked = settings.showSidePrinterText,
                 onCheckedChange = { c -> onUpdateSettings { it.copy(showSidePrinterText = c) } }
             )
+        }
+
+        // One-tap Clear Header & Footer button
+        Button(
+            onClick = onClearHeaderFooter,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color(0xFFFFF4E5),
+                contentColor = Color(0xFFB45309)
+            ),
+            border = BorderStroke(1.dp, Color(0xFFB45309).copy(alpha = 0.45f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("clear_header_footer_button")
+        ) {
+            Icon(Icons.Outlined.RestartAlt, contentDescription = null, tint = Color(0xFFB45309))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("إفراغ ترويسة وتذييل الفاتورة", fontWeight = FontWeight.Bold)
         }
 
         // Reset button

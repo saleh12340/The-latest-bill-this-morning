@@ -713,7 +713,7 @@ fun ShopEmblemBadge(settings: AppSettings, modifier: Modifier = Modifier) {
                 .clip(CircleShape)
                 .border(1.4.dp, InvoiceRoyalBlue, CircleShape)
         )
-    } else {
+    } else if (settings.logoArchText.isNotBlank() || settings.logoMonogram.isNotBlank()) {
         val cairoTypeface = remember(context) {
             ResourcesCompat.getFont(context, R.font.cairo) ?: Typeface.DEFAULT_BOLD
         }
@@ -725,55 +725,58 @@ fun ShopEmblemBadge(settings: AppSettings, modifier: Modifier = Modifier) {
             val r = w * 0.37f
 
             // Arched Arabic shop text along upper rim matching original logo
-            drawIntoCanvas { canvas ->
-                val native = canvas.nativeCanvas
-                val arcRect = RectF(cx - r * 1.18f, cy - r * 1.18f, cx + r * 1.18f, cy + r * 1.18f)
-                val arcPath = AndroidPath().apply {
-                    addArc(arcRect, -165f, 150f)
+            if (settings.logoArchText.isNotBlank()) {
+                drawIntoCanvas { canvas ->
+                    val native = canvas.nativeCanvas
+                    val arcRect = RectF(cx - r * 1.18f, cy - r * 1.18f, cx + r * 1.18f, cy + r * 1.18f)
+                    val arcPath = AndroidPath().apply {
+                        addArc(arcRect, -165f, 150f)
+                    }
+                    val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = InvoiceRoyalBlue.toArgb()
+                        textSize = w * 0.145f
+                        typeface = Typeface.create(cairoTypeface, Typeface.BOLD)
+                        textAlign = Paint.Align.CENTER
+                    }
+                    native.drawTextOnPath(settings.logoArchText, arcPath, 0f, -1f, arcPaint)
                 }
-                val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = InvoiceRoyalBlue.toArgb()
-                    textSize = w * 0.145f
-                    typeface = Typeface.create(cairoTypeface, Typeface.BOLD)
-                    textAlign = Paint.Align.CENTER
-                }
-                native.drawTextOnPath(settings.logoArchText, arcPath, 0f, -1f, arcPaint)
             }
 
-            // Blue circular emblem with subtle white inner ring
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFF4F6BF7), InvoiceRoyalBlue, InvoiceDeepBlue),
-                    center = Offset(cx - r * 0.25f, cy - r * 0.25f),
-                    radius = r * 1.4f
-                ),
-                radius = r,
-                center = Offset(cx, cy)
-            )
+            if (settings.logoMonogram.isNotBlank()) {
+                // Blue circular emblem with subtle white inner ring
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFF4F6BF7), InvoiceRoyalBlue, InvoiceDeepBlue),
+                        center = Offset(cx - r * 0.25f, cy - r * 0.25f),
+                        radius = r * 1.4f
+                    ),
+                    radius = r,
+                    center = Offset(cx, cy)
+                )
 
-            // Crisp outlined Fz monogram
-            drawIntoCanvas { canvas ->
-                val native = canvas.nativeCanvas
-                val monoStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.White.toArgb()
-                    style = Paint.Style.STROKE
-                    strokeWidth = w * 0.045f
-                    textSize = r * 1.25f
-                    typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-                    textAlign = Paint.Align.CENTER
+                // Crisp outlined monogram
+                drawIntoCanvas { canvas ->
+                    val native = canvas.nativeCanvas
+                    val monoStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.White.toArgb()
+                        style = Paint.Style.STROKE
+                        strokeWidth = w * 0.045f
+                        textSize = r * 1.25f
+                        typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                        textAlign = Paint.Align.CENTER
+                    }
+                    val monoFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = InvoiceRoyalBlue.toArgb()
+                        style = Paint.Style.FILL
+                        textSize = r * 1.25f
+                        typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                        textAlign = Paint.Align.CENTER
+                    }
+                    val metrics = monoFill.fontMetrics
+                    val baseline = cy - (metrics.ascent + metrics.descent) / 2f
+                    native.drawText(settings.logoMonogram, cx, baseline, monoStroke)
+                    native.drawText(settings.logoMonogram, cx, baseline, monoFill)
                 }
-                val monoFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = InvoiceRoyalBlue.toArgb()
-                    style = Paint.Style.FILL
-                    textSize = r * 1.25f
-                    typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-                    textAlign = Paint.Align.CENTER
-                }
-                val metrics = monoFill.fontMetrics
-                val baseline = cy - (metrics.ascent + metrics.descent) / 2f
-                val mono = settings.logoMonogram.ifBlank { "Fz" }
-                native.drawText(mono, cx, baseline, monoStroke)
-                native.drawText(mono, cx, baseline, monoFill)
             }
         }
     }
