@@ -86,6 +86,12 @@ fun InvoiceApp(vm: MainViewModel = viewModel()) {
     val destination by vm.currentDestination.collectAsStateWithLifecycle()
     val pageIndex by vm.currentPageIndex.collectAsStateWithLifecycle()
     val activeLineIndex by vm.activeLineIndex.collectAsStateWithLifecycle()
+    val activeCell by vm.activeCell.collectAsStateWithLifecycle()
+    val pendingFocusCell by vm.pendingFocusCell.collectAsStateWithLifecycle()
+    val isMultiSelectMode by vm.isMultiSelectMode.collectAsStateWithLifecycle()
+    val selectedLineIndices by vm.selectedLineIndices.collectAsStateWithLifecycle()
+    val isSaving by vm.isSaving.collectAsStateWithLifecycle()
+    val hasUnsavedChanges by vm.hasUnsavedChanges.collectAsStateWithLifecycle()
     val zoomScale by vm.zoomScale.collectAsStateWithLifecycle()
     val paperSize by vm.selectedPaperSize.collectAsStateWithLifecycle()
     val isExporting by vm.isExporting.collectAsStateWithLifecycle()
@@ -228,16 +234,32 @@ fun InvoiceApp(vm: MainViewModel = viewModel()) {
                                 settings = settings,
                                 zoomScale = zoomScale,
                                 activeLineIndex = activeLineIndex,
+                                activeCell = activeCell,
+                                pendingFocusCell = pendingFocusCell,
+                                isMultiSelectMode = isMultiSelectMode,
+                                selectedLineIndices = selectedLineIndices,
+                                isSaving = isSaving,
+                                hasUnsavedChanges = hasUnsavedChanges,
                                 customerSuggestions = customers,
                                 itemSuggestions = catalogItems,
+                                pageFilledItemsCount = vm::pageFilledItemsCount,
                                 onSelectPage = vm::selectPage,
-                                onAddPage = vm::addNewPage,
+                                onAddPage = { vm.addNewPage(focusFirstRow = true) },
+                                onDeletePage = { vm.deletePage(it) },
                                 onZoomChange = vm::setZoom,
                                 onDateChange = vm::updateDate,
                                 onInvoiceNumberChange = vm::updateInvoiceNumber,
                                 onPaymentTypeChange = vm::updatePaymentType,
                                 onCustomerNameChange = vm::updateCustomerName,
                                 onSelectLine = vm::selectLine,
+                                onSelectCell = vm::selectCell,
+                                onNavigateCell = vm::navigateCell,
+                                onConsumePendingFocus = vm::consumePendingFocusCell,
+                                onFocusFirstEmptyLine = vm::focusFirstEmptyOrNewLine,
+                                onToggleMultiSelectMode = { vm.toggleMultiSelectMode() },
+                                onToggleRowSelection = vm::toggleRowSelection,
+                                onSelectAllFilledRows = vm::selectAllFilledRows,
+                                onDeleteSelectedRows = vm::deleteSelectedRows,
                                 onUpdateLine = vm::updateLine,
                                 onToggleLineReceived = vm::toggleLineReceived,
                                 onMarkAllReceived = vm::markAllLinesReceived,
@@ -246,6 +268,10 @@ fun InvoiceApp(vm: MainViewModel = viewModel()) {
                                 onMoveRowUp = { vm.moveActiveRow(-1) },
                                 onMoveRowDown = { vm.moveActiveRow(1) },
                                 onDeleteRow = vm::deleteActiveRow,
+                                onDeleteCurrentInvoice = {
+                                    if (invoice.id > 0L) vm.deleteInvoice(invoice.id)
+                                    else vm.createNewInvoice()
+                                },
                                 onNewInvoice = vm::createNewInvoice,
                                 onLoadSample = vm::loadSampleInvoice,
                                 onSaveInvoice = { vm.saveCurrentInvoice() },

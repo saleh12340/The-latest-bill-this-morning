@@ -66,18 +66,135 @@ data class InvoiceLine(
     val qty: String = "",
     val description: String = "",
     val price: String = "",
-    val isReceivedInWarehouse: Boolean = false
+    val isReceivedInWarehouse: Boolean = false,
+    val manualTotal: String = ""
 ) {
     val isBlank: Boolean
-        get() = qty.isBlank() && description.isBlank() && price.isBlank()
+        get() = qty.isBlank() && description.isBlank() && price.isBlank() && manualTotal.isBlank()
 
     fun lineTotal(rounding: NumberRounding): Double? {
+        val manual = parseDecimalOrNull(manualTotal)
+        if (manual != null) {
+            return applyRounding(manual, rounding)
+        }
         val q = parseDecimalOrNull(qty)
         val p = parseDecimalOrNull(price)
         return if (q != null && p != null) {
             applyRounding(q * p, rounding)
         } else {
             null
+        }
+    }
+
+    /**
+     * Value shown inside the editable Amount cell: uses the user's directly entered amount
+     * when present, otherwise displays the computed legacy (qty * price) total without erasing price.
+     */
+    fun amountInputText(rounding: NumberRounding): String {
+        if (manualTotal.isNotBlank()) return manualTotal
+        val computed = lineTotal(rounding)
+        return computed?.let { formatAmount(it, rounding, useArabicDigits = false) } ?: ""
+    }
+}
+
+enum class InvoiceCellField {
+    DESCRIPTION,
+    QTY,
+    AMOUNT
+}
+
+data class ActiveCell(
+    val lineIndex: Int,
+    val field: InvoiceCellField
+)
+
+enum class CellNavDirection {
+    LEFT,
+    RIGHT,
+    UP,
+    DOWN,
+    ENTER_NEXT
+}
+
+/**
+ * Pure RTL-aware navigation across the dual-half invoice grid.
+ * Visually in each half (LTR coordinates): [DESCRIPTION | QTY | AMOUNT].
+ * Physically on the page: [LEFT HALF] [RIGHT HALF] (Arabic entry starts in RIGHT HALF).
+ * Returns null only when Enter passes the very last row of the last page (caller creates a new page).
+ */
+fun computeNextCell(
+    current: ActiveCell,
+    direction: CellNavDirection,
+    rowsPerHalf: Int,
+    totalLines: Int,
+    showAmountColumn: Boolean
+): ActiveCell? {
+    val safeRows = rowsPerHalf.coerceAtLeast(1)
+    val perPage = safeRows * 2
+    val safeTotal = totalLines.coerceAtLeast(perPage)
+    val pageIndex = current.lineIndex / perPage
+    val offsetInPage = current.lineIndex % perPage
+    val isInLeftHalf = offsetInPage >= safeRows
+    val rowInHalf = offsetInPage % safeRows
+
+    val orderedFields = if (showAmountColumn) {
+        listOf(InvoiceCellField.DESCRIPTION, InvoiceCellField.QTY, InvoiceCellField.AMOUNT)
+    } else {
+        listOf(InvoiceCellField.DESCRIPTION, InvoiceCellField.QTY)
+    }
+    val effectiveField = if (current.field in orderedFields) current.field else orderedFields.last()
+    val fieldIdx = orderedFields.indexOf(effectiveField)
+
+    return when (direction) {
+        CellNavDirection.RIGHT -> {
+            if (fieldIdx < orderedFields.lastIndex) {
+                ActiveCell(current.lineIndex, orderedFields[fieldIdx + 1])
+            } else if (isInLeftHalf) {
+                // Jump from rightmost edge of LEFT half across to leftmost column of RIGHT half
+                val targetIndex = pageIndex * perPage + rowInHalf
+                ActiveCell(targetIndex.coerceIn(0, safeTotal - 1), orderedFields.first())
+            } else {
+                // Already at rightmost edge of RIGHT half: advance to next row's Description
+                val nextIndex = current.lineIndex + 1
+                if (nextIndex < safeTotal) ActiveCell(nextIndex, orderedFields.first()) else current
+            }
+        }
+
+        CellNavDirection.LEFT -> {
+            if (fieldIdx > 0) {
+                ActiveCell(current.lineIndex, orderedFields[fieldIdx - 1])
+            } else if (!isInLeftHalf) {
+                // Jump from leftmost edge of RIGHT half across to rightmost column of LEFT half
+                val targetIndex = pageIndex * perPage + safeRows + rowInHalf
+                ActiveCell(targetIndex.coerceIn(0, safeTotal - 1), orderedFields.last())
+            } else {
+                // Already at leftmost edge of LEFT half: move to previous row's last column
+                val prevIndex = current.lineIndex - 1
+                if (prevIndex >= 0) ActiveCell(prevIndex, orderedFields.last()) else current
+            }
+        }
+
+        CellNavDirection.DOWN -> {
+            val nextIndex = current.lineIndex + 1
+            if (nextIndex < safeTotal) ActiveCell(nextIndex, effectiveField) else current
+        }
+
+        CellNavDirection.UP -> {
+            val prevIndex = current.lineIndex - 1
+            if (prevIndex >= 0) ActiveCell(prevIndex, effectiveField) else current
+        }
+
+        CellNavDirection.ENTER_NEXT -> {
+            if (fieldIdx < orderedFields.lastIndex) {
+                ActiveCell(current.lineIndex, orderedFields[fieldIdx + 1])
+            } else {
+                val nextIndex = current.lineIndex + 1
+                if (nextIndex < safeTotal) {
+                    ActiveCell(nextIndex, orderedFields.first())
+                } else {
+                    null // Signal caller to create a new page and focus nextIndex
+                }
+            }
         }
     }
 }

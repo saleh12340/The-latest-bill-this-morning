@@ -145,12 +145,7 @@ fun SettingsScreen(
         // 2. Columns, Currency & Rounding
         SettingsCard(title = "الأعمدة والحسابات والعملة") {
             SettingSwitchRow(
-                label = "إظهار عمود السعر",
-                checked = settings.showPriceColumn,
-                onCheckedChange = { c -> onUpdateSettings { it.copy(showPriceColumn = c) } }
-            )
-            SettingSwitchRow(
-                label = "إظهار عمود الإجمالي لكل سطر",
+                label = "إظهار عمود المبلغ لكل صنف",
                 checked = settings.showTotalColumn,
                 onCheckedChange = { c -> onUpdateSettings { it.copy(showTotalColumn = c) } }
             )

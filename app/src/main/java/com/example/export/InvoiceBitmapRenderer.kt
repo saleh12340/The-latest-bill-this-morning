@@ -520,22 +520,15 @@ object InvoiceBitmapRenderer {
         inkColor: Int,
         s: Float
     ) {
-        val showPrice = settings.showPriceColumn
-        val showTotal = settings.showTotalColumn
+        val showAmount = settings.showTotalColumn
 
-        val descW = when {
-            showPrice && showTotal -> 2.15f
-            showPrice || showTotal -> 2.65f
-            else -> 3.4f
-        }
-        val qtyW = 0.72f
-        val priceW = if (showPrice) 0.85f else 0f
-        val totalW = if (showTotal) 0.95f else 0f
-        val sumW = descW + qtyW + priceW + totalW
+        val descW = if (showAmount) 2.45f else 3.35f
+        val qtyW = 0.78f
+        val amountW = if (showAmount) 1.12f else 0f
+        val sumW = descW + qtyW + amountW
 
         val colDescRight = left + width * (descW / sumW)
         val colQtyRight = colDescRight + width * (qtyW / sumW)
-        val colPriceRight = colQtyRight + width * (priceW / sumW)
         val colTotalRight = left + width
 
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -555,26 +548,21 @@ object InvoiceBitmapRenderer {
         // Vertical column separators inside header & body
         val dividers = buildList {
             add(colDescRight)
-            add(colQtyRight)
-            if (showPrice) add(colPriceRight)
+            if (showAmount) add(colQtyRight)
         }
         dividers.forEach { x ->
             canvas.drawLine(x, top, x, top + headerH, thinPaint)
             canvas.drawLine(x, rowsTop, x, rowsBottom, thinPaint)
         }
 
-        // Header labels
-        val arHdr = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK_BLACK; textSize = 8.4f * s; typeface = uiBold; textAlign = Paint.Align.CENTER }
+        // Header labels (3 clean columns: Description | Qty | Amount)
+        val arHdr = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK_BLACK; textSize = 8.6f * s; typeface = uiBold; textAlign = Paint.Align.CENTER }
         val enHdr = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK_BLACK; textSize = 7.4f * s; typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD); textAlign = Paint.Align.CENTER }
 
         drawTwoLineHeader(canvas, (left + colDescRight) / 2f, headerRect.centerY(), "التفاصيــــل", "Description", arHdr, enHdr, s)
         drawTwoLineHeader(canvas, (colDescRight + colQtyRight) / 2f, headerRect.centerY(), "العدد", "Qty.", arHdr, enHdr, s)
-        if (showPrice) {
-            drawTwoLineHeader(canvas, (colQtyRight + colPriceRight) / 2f, headerRect.centerY(), "السعر", "Price", arHdr, enHdr, s)
-        }
-        if (showTotal) {
-            val tLeft = if (showPrice) colPriceRight else colQtyRight
-            drawTwoLineHeader(canvas, (tLeft + colTotalRight) / 2f, headerRect.centerY(), "الإجمالي", "Total", arHdr, enHdr, s)
+        if (showAmount) {
+            drawTwoLineHeader(canvas, (colQtyRight + colTotalRight) / 2f, headerRect.centerY(), "المبلغ", "Amount", arHdr, enHdr, s)
         }
 
         // Rows outer box
@@ -582,7 +570,7 @@ object InvoiceBitmapRenderer {
 
         val rowH = (rowsBottom - rowsTop) / rowCount
         val descFontSize = settings.invoiceFontSizeSp.coerceIn(7f, 15f) * 1.18f * s
-        val numFontSize = (settings.invoiceFontSizeSp - 1.0f).coerceIn(6.5f, 13.5f) * 1.12f * s
+        val numFontSize = (settings.invoiceFontSizeSp - 0.8f).coerceIn(6.8f, 13.5f) * 1.12f * s
 
         val descPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = inkColor; this.textSize = descFontSize; typeface = handTypeface; textAlign = Paint.Align.CENTER
@@ -646,21 +634,24 @@ object InvoiceBitmapRenderer {
                 )
             }
             if (line.qty.isNotBlank()) {
-                drawCenteredTextEllipsized(canvas, formatDigitsForDisplay(line.qty, settings.useArabicDigits), (colDescRight + colQtyRight) / 2f, numBase, (colQtyRight - colDescRight) - 2f * s, numPaint)
+                drawCenteredTextEllipsized(
+                    canvas,
+                    formatDigitsForDisplay(line.qty, settings.useArabicDigits),
+                    (colDescRight + colQtyRight) / 2f,
+                    numBase,
+                    (colQtyRight - colDescRight) - 2f * s,
+                    numPaint
+                )
             }
-            if (showPrice && line.price.isNotBlank()) {
-                drawCenteredTextEllipsized(canvas, formatDigitsForDisplay(line.price, settings.useArabicDigits), (colQtyRight + colPriceRight) / 2f, numBase, (colPriceRight - colQtyRight) - 2f * s, numPaint)
-            }
-            if (showTotal) {
+            if (showAmount) {
                 val lt = line.lineTotal(settings.roundingMode)
                 if (lt != null) {
-                    val tLeft = if (showPrice) colPriceRight else colQtyRight
                     drawCenteredTextEllipsized(
                         canvas,
                         formatAmount(lt, settings.roundingMode, settings.useArabicDigits),
-                        (tLeft + colTotalRight) / 2f,
+                        (colQtyRight + colTotalRight) / 2f,
                         numBase,
-                        (colTotalRight - tLeft) - 2f * s,
+                        (colTotalRight - colQtyRight) - 2f * s,
                         numPaint
                     )
                 }

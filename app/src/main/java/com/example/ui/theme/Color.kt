@@ -10,6 +10,7 @@ val InvoiceBlueContainer = Color(0xFFDDE3FF)
 val InvoiceOnBlueContainer = Color(0xFF06155C)
 
 val InvoiceRedNumber = Color(0xFFC81D25)
+val InvoiceRedContainer = Color(0xFFFFE1E3)
 val InvoiceAmberAccent = Color(0xFFE59A1A)
 val InvoiceAmberContainer = Color(0xFFFFEBC7)
 

@@ -5,15 +5,19 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.ActiveCell
 import com.example.data.AppDatabase
 import com.example.data.AppSettings
 import com.example.data.CatalogItemSuggestion
+import com.example.data.CellNavDirection
 import com.example.data.CustomerSuggestion
 import com.example.data.Invoice
+import com.example.data.InvoiceCellField
 import com.example.data.InvoiceLine
 import com.example.data.InvoiceRepository
 import com.example.data.PaymentType
 import com.example.data.PrintPaperSize
+import com.example.data.computeNextCell
 import com.example.data.createEmptyLines
 import com.example.data.formatInvoiceNumber
 import com.example.data.todayFormatted
@@ -27,6 +31,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 enum class AppDestination {
     EDITOR,
@@ -41,6 +47,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         context = application.applicationContext,
         db = AppDatabase.getInstance(application.applicationContext)
     )
+
+    private val saveMutex = Mutex()
 
     val settings: StateFlow<AppSettings> = repository.settings.stateIn(
         scope = viewModelScope,
@@ -87,6 +95,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _activeLineIndex = MutableStateFlow<Int?>(null)
     val activeLineIndex: StateFlow<Int?> = _activeLineIndex.asStateFlow()
 
+    private val _activeCell = MutableStateFlow<ActiveCell?>(null)
+    val activeCell: StateFlow<ActiveCell?> = _activeCell.asStateFlow()
+
+    private val _pendingFocusCell = MutableStateFlow<ActiveCell?>(null)
+    val pendingFocusCell: StateFlow<ActiveCell?> = _pendingFocusCell.asStateFlow()
+
+    private val _isMultiSelectMode = MutableStateFlow(false)
+    val isMultiSelectMode: StateFlow<Boolean> = _isMultiSelectMode.asStateFlow()
+
+    private val _selectedLineIndices = MutableStateFlow<Set<Int>>(emptySet())
+    val selectedLineIndices: StateFlow<Set<Int>> = _selectedLineIndices.asStateFlow()
+
     private val _zoomScale = MutableStateFlow(1f)
     val zoomScale: StateFlow<Float> = _zoomScale.asStateFlow()
 
@@ -95,6 +115,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isExporting = MutableStateFlow(false)
     val isExporting: StateFlow<Boolean> = _isExporting.asStateFlow()
+
+    private val _isSaving = MutableStateFlow(false)
+    val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
+
+    private val _hasUnsavedChanges = MutableStateFlow(false)
+    val hasUnsavedChanges: StateFlow<Boolean> = _hasUnsavedChanges.asStateFlow()
 
     private val _snackbarEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val snackbarEvents = _snackbarEvents.asSharedFlow()
@@ -111,6 +137,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     lines = createEmptyLines(perPage)
                 )
             }
+            _hasUnsavedChanges.value = false
         }
     }
 
@@ -118,6 +145,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _currentDestination.value = destination
         if (destination != AppDestination.EDITOR) {
             _activeLineIndex.value = null
+            _activeCell.value = null
+            _pendingFocusCell.value = null
         }
     }
 
@@ -126,7 +155,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _currentPageIndex.value = index.coerceIn(0, (total - 1).coerceAtLeast(0))
     }
 
-    fun addNewPage() {
+    fun addNewPage(focusFirstRow: Boolean = false) {
         val perPage = settings.value.rowsPerHalf.coerceIn(10, 30) * 2
         val currentPages = _currentInvoice.value.pageCount(settings.value.rowsPerHalf)
         val targetSize = (currentPages + 1) * perPage
@@ -136,7 +165,60 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             inv.copy(lines = grown)
         }
         _currentPageIndex.value = currentPages
+        if (focusFirstRow) {
+            val target = ActiveCell(currentPages * perPage, InvoiceCellField.DESCRIPTION)
+            _activeLineIndex.value = target.lineIndex
+            _activeCell.value = target
+            _pendingFocusCell.value = target
+        }
+        _hasUnsavedChanges.value = true
         emitMessage("تمت إضافة صفحة جديدة (${currentPages + 1})")
+    }
+
+    fun pageFilledItemsCount(pageIndex: Int): Int {
+        val perPage = settings.value.rowsPerHalf.coerceIn(10, 30) * 2
+        val start = pageIndex * perPage
+        val end = (start + perPage).coerceAtMost(_currentInvoice.value.lines.size)
+        if (start >= end) return 0
+        return (start until end).count { !_currentInvoice.value.lines[it].isBlank }
+    }
+
+    /**
+     * Deletes an entire page while strictly preserving the last remaining page
+     * and all items/ordering on every other page.
+     */
+    fun deletePage(pageIndex: Int): Boolean {
+        val rowsPerHalf = settings.value.rowsPerHalf.coerceIn(10, 30)
+        val perPage = rowsPerHalf * 2
+        val currentPages = _currentInvoice.value.pageCount(rowsPerHalf)
+        if (currentPages <= 1) {
+            emitMessage("لا يمكن حذف الصفحة الأخيرة من الفاتورة")
+            return false
+        }
+        if (pageIndex !in 0 until currentPages) return false
+
+        val start = pageIndex * perPage
+        _currentInvoice.update { inv ->
+            val mutable = inv.lines.toMutableList()
+            val end = (start + perPage).coerceAtMost(mutable.size)
+            if (start < end) {
+                mutable.subList(start, end).clear()
+            }
+            while (mutable.size < perPage) mutable.add(InvoiceLine())
+            val aligned = ((mutable.size - 1) / perPage + 1) * perPage
+            while (mutable.size < aligned) mutable.add(InvoiceLine())
+            inv.copy(lines = mutable)
+        }
+
+        val newTotalPages = _currentInvoice.value.pageCount(rowsPerHalf)
+        _currentPageIndex.value = _currentPageIndex.value.coerceIn(0, (newTotalPages - 1).coerceAtLeast(0))
+        _activeLineIndex.value = null
+        _activeCell.value = null
+        _pendingFocusCell.value = null
+        _selectedLineIndices.value = emptySet()
+        _hasUnsavedChanges.value = true
+        emitMessage("تم حذف الصفحة ${pageIndex + 1} وبقيت باقي الصفحات سليمة")
+        return true
     }
 
     fun setZoom(scale: Float) {
@@ -149,40 +231,103 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectLine(index: Int?) {
         _activeLineIndex.value = index
+        if (index == null) {
+            _activeCell.value = null
+        }
+    }
+
+    fun selectCell(cell: ActiveCell?) {
+        _activeCell.value = cell
+        _activeLineIndex.value = cell?.lineIndex
+    }
+
+    fun consumePendingFocusCell() {
+        _pendingFocusCell.value = null
+    }
+
+    fun navigateCell(from: ActiveCell, direction: CellNavDirection) {
+        val rowsPerHalf = settings.value.rowsPerHalf.coerceIn(10, 30)
+        val perPage = rowsPerHalf * 2
+        val target = computeNextCell(
+            current = from,
+            direction = direction,
+            rowsPerHalf = rowsPerHalf,
+            totalLines = _currentInvoice.value.lines.size,
+            showAmountColumn = settings.value.showTotalColumn
+        )
+        if (target == null) {
+            // Enter pressed at the end of the very last row of the last page -> add new page automatically
+            addNewPage(focusFirstRow = true)
+            return
+        }
+        val targetPage = target.lineIndex / perPage
+        if (targetPage != _currentPageIndex.value) {
+            _currentPageIndex.value = targetPage
+        }
+        _activeLineIndex.value = target.lineIndex
+        _activeCell.value = target
+        _pendingFocusCell.value = target
+    }
+
+    fun focusFirstEmptyOrNewLine() {
+        val perPage = settings.value.rowsPerHalf.coerceIn(10, 30) * 2
+        val lines = _currentInvoice.value.lines
+        val firstEmpty = lines.indexOfFirst { it.isBlank }
+        if (firstEmpty >= 0) {
+            val targetPage = firstEmpty / perPage
+            _currentPageIndex.value = targetPage
+            val cell = ActiveCell(firstEmpty, InvoiceCellField.DESCRIPTION)
+            _activeLineIndex.value = firstEmpty
+            _activeCell.value = cell
+            _pendingFocusCell.value = cell
+        } else {
+            addNewPage(focusFirstRow = true)
+        }
     }
 
     fun updateDate(date: String) {
         _currentInvoice.update { it.copy(date = date) }
+        _hasUnsavedChanges.value = true
     }
 
     fun updateInvoiceNumber(number: String) {
         _currentInvoice.update { it.copy(invoiceNumber = number) }
+        _hasUnsavedChanges.value = true
     }
 
     fun updateCustomerName(name: String) {
         _currentInvoice.update { it.copy(customerName = name) }
+        _hasUnsavedChanges.value = true
     }
 
     fun updatePaymentType(type: PaymentType) {
         _currentInvoice.update { it.copy(paymentType = type) }
+        _hasUnsavedChanges.value = true
     }
 
-    fun updateLine(index: Int, qty: String?, description: String?, price: String?) {
+    fun updateLine(
+        index: Int,
+        qty: String? = null,
+        description: String? = null,
+        price: String? = null,
+        manualTotal: String? = null
+    ) {
         val perPage = settings.value.rowsPerHalf.coerceIn(10, 30) * 2
         _currentInvoice.update { inv ->
             val mutable = inv.lines.toMutableList()
             while (mutable.size <= index) mutable.add(InvoiceLine())
-            // Keep full page multiple so grid remains tidy
             val pageAligned = ((mutable.size - 1) / perPage + 1) * perPage
             while (mutable.size < pageAligned) mutable.add(InvoiceLine())
             val old = mutable[index]
             mutable[index] = old.copy(
                 qty = qty ?: old.qty,
                 description = description ?: old.description,
-                price = price ?: old.price
+                price = price ?: old.price,
+                manualTotal = manualTotal ?: old.manualTotal
             )
             inv.copy(lines = mutable)
         }
+        _hasUnsavedChanges.value = true
     }
 
     fun toggleLineReceived(index: Int) {
@@ -196,6 +341,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             mutable[index] = old.copy(isReceivedInWarehouse = !old.isReceivedInWarehouse)
             inv.copy(lines = mutable)
         }
+        _hasUnsavedChanges.value = true
     }
 
     fun markAllLinesReceived(received: Boolean) {
@@ -206,30 +352,69 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             )
         }
+        _hasUnsavedChanges.value = true
         emitMessage(
             if (received) "تم تعليم جميع الأصناف كمنزّلة للمخزن"
             else "تم إلغاء علامات المخزن"
         )
     }
 
-    /**
-     * Automatically advances to the next row, seamlessly moving from the bottom
-     * of the Right Half into the top of the Left Half, and adding Page 2 when full!
-     */
     fun advanceFromLine(index: Int) {
-        val rowsPerHalf = settings.value.rowsPerHalf.coerceIn(10, 30)
-        val perPage = rowsPerHalf * 2
-        val nextIndex = index + 1
-        val currentTotal = _currentInvoice.value.lines.size
-        if (nextIndex >= currentTotal) {
-            addNewPage()
+        val from = _activeCell.value?.takeIf { it.lineIndex == index }
+            ?: ActiveCell(index, InvoiceCellField.DESCRIPTION)
+        navigateCell(from, CellNavDirection.ENTER_NEXT)
+    }
+
+    // --- MULTI-ROW SELECT & DELETE ---
+    fun toggleMultiSelectMode(enabled: Boolean = !_isMultiSelectMode.value) {
+        _isMultiSelectMode.value = enabled
+        if (!enabled) {
+            _selectedLineIndices.value = emptySet()
         } else {
-            val targetPage = nextIndex / perPage
-            if (targetPage != _currentPageIndex.value) {
-                _currentPageIndex.value = targetPage
-            }
+            _activeCell.value = null
+            _pendingFocusCell.value = null
         }
-        _activeLineIndex.value = nextIndex
+    }
+
+    fun toggleRowSelection(index: Int) {
+        val line = _currentInvoice.value.lines.getOrNull(index) ?: return
+        if (line.isBlank) return
+        _selectedLineIndices.update { current ->
+            if (index in current) current - index else current + index
+        }
+    }
+
+    fun selectAllFilledRows() {
+        val allFilled = _currentInvoice.value.lines
+            .mapIndexedNotNull { idx, line -> if (!line.isBlank) idx else null }
+            .toSet()
+        _selectedLineIndices.value = allFilled
+    }
+
+    fun clearRowSelection() {
+        _selectedLineIndices.value = emptySet()
+    }
+
+    fun deleteSelectedRows() {
+        val toRemove = _selectedLineIndices.value
+        if (toRemove.isEmpty()) return
+        val perPage = settings.value.rowsPerHalf.coerceIn(10, 30) * 2
+        _currentInvoice.update { inv ->
+            val kept = inv.lines.filterIndexed { idx, _ -> idx !in toRemove }.toMutableList()
+            while (kept.size < perPage) kept.add(InvoiceLine())
+            val aligned = ((kept.size - 1) / perPage + 1) * perPage
+            while (kept.size < aligned) kept.add(InvoiceLine())
+            inv.copy(lines = kept)
+        }
+        val count = toRemove.size
+        _selectedLineIndices.value = emptySet()
+        _isMultiSelectMode.value = false
+        val newPages = _currentInvoice.value.pageCount(settings.value.rowsPerHalf)
+        _currentPageIndex.value = _currentPageIndex.value.coerceIn(0, (newPages - 1).coerceAtLeast(0))
+        _activeLineIndex.value = null
+        _activeCell.value = null
+        _hasUnsavedChanges.value = true
+        emitMessage("تم حذف $count صنف وإعادة حساب الإجمالي")
     }
 
     fun insertRowAboveActive() {
@@ -239,7 +424,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val mutable = inv.lines.toMutableList()
             val safeIdx = idx.coerceIn(0, mutable.size)
             mutable.add(safeIdx, InvoiceLine())
-            // Trim trailing blanks past page boundary if any
             while (mutable.size > perPage && mutable.last().isBlank) {
                 mutable.removeAt(mutable.lastIndex)
             }
@@ -247,6 +431,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             while (mutable.size < aligned) mutable.add(InvoiceLine())
             inv.copy(lines = mutable)
         }
+        val cell = ActiveCell(idx, InvoiceCellField.DESCRIPTION)
+        _activeCell.value = cell
+        _pendingFocusCell.value = cell
+        _hasUnsavedChanges.value = true
         emitMessage("تم إدراج سطر جديد")
     }
 
@@ -258,16 +446,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (idx in mutable.indices) {
                 mutable.removeAt(idx)
                 while (mutable.size < perPage) mutable.add(InvoiceLine())
+                val aligned = ((mutable.size - 1) / perPage + 1) * perPage
+                while (mutable.size < aligned) mutable.add(InvoiceLine())
             }
             inv.copy(lines = mutable)
         }
-        _activeLineIndex.value = idx.coerceAtMost(_currentInvoice.value.lines.lastIndex)
+        val nextIdx = idx.coerceAtMost(_currentInvoice.value.lines.lastIndex)
+        _activeLineIndex.value = nextIdx
+        _activeCell.value = ActiveCell(nextIdx, InvoiceCellField.DESCRIPTION)
+        val newPages = _currentInvoice.value.pageCount(settings.value.rowsPerHalf)
+        _currentPageIndex.value = _currentPageIndex.value.coerceIn(0, (newPages - 1).coerceAtLeast(0))
+        _hasUnsavedChanges.value = true
+        emitMessage("تم حذف الصنف وإعادة حساب الإجمالي")
     }
 
     fun moveActiveRow(delta: Int) {
         val idx = _activeLineIndex.value ?: return
         val target = idx + delta
         if (target !in _currentInvoice.value.lines.indices) return
+        val currentField = _activeCell.value?.field ?: InvoiceCellField.DESCRIPTION
         _currentInvoice.update { inv ->
             val mutable = inv.lines.toMutableList()
             val temp = mutable[idx]
@@ -275,18 +472,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             mutable[target] = temp
             inv.copy(lines = mutable)
         }
+        val targetCell = ActiveCell(target, currentField)
         _activeLineIndex.value = target
+        _activeCell.value = targetCell
+        _pendingFocusCell.value = targetCell
         val perPage = settings.value.rowsPerHalf.coerceIn(10, 30) * 2
         _currentPageIndex.value = target / perPage
+        _hasUnsavedChanges.value = true
     }
 
     fun createNewInvoice() {
         viewModelScope.launch {
             val s = repository.getSettingsOnce()
             val perPage = s.rowsPerHalf.coerceIn(10, 30) * 2
+            val num = formatInvoiceNumber(s.nextInvoiceNumber, s.numberPaddingDigits)
             _currentInvoice.value = Invoice(
                 id = 0L,
-                invoiceNumber = formatInvoiceNumber(s.nextInvoiceNumber, s.numberPaddingDigits),
+                invoiceNumber = num,
                 date = todayFormatted(),
                 customerName = "",
                 paymentType = PaymentType.CASH,
@@ -294,38 +496,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             _currentPageIndex.value = 0
             _activeLineIndex.value = null
+            _activeCell.value = null
+            _pendingFocusCell.value = null
+            _isMultiSelectMode.value = false
+            _selectedLineIndices.value = emptySet()
+            _hasUnsavedChanges.value = false
             _currentDestination.value = AppDestination.EDITOR
-            emitMessage("تم إنشاء فاتورة جديدة رقم ${formatInvoiceNumber(s.nextInvoiceNumber, s.numberPaddingDigits)}")
+            emitMessage("تم إنشاء فاتورة جديدة رقم $num")
         }
     }
 
     fun loadSampleInvoice() {
         val perPage = settings.value.rowsPerHalf.coerceIn(10, 30) * 2
         val sampleEntries = listOf(
-            Triple("2", "بسكوت ولد", "1200"),
-            Triple("2", "تمرية عائلي", "1500"),
-            Triple("3", "بسكوت أبو مية", "100"),
+            Triple("2", "بسكوت ولد", "2400"),
+            Triple("2", "تمرية عائلي", "3000"),
+            Triple("3", "بسكوت أبو مية", "300"),
             Triple("1", "دهنة الماس", "2500"),
-            Triple("5", "فول", "450"),
-            Triple("2", "بازاليا", "500"),
+            Triple("5", "فول", "2250"),
+            Triple("2", "بازاليا", "1000"),
             Triple("1", "قمرية صغير علب", "800"),
             Triple("1", "طعمية كبير علب", "1100"),
             Triple("1", "حليب بيبي صغير", "950"),
             Triple("1", "أناناس", "1300"),
             Triple("1", "خوخ", "1200"),
-            Triple("4", "راني منوع", "350"),
+            Triple("4", "راني منوع", "1400"),
             Triple("1", "حليب موز صغير", "600"),
             Triple("1", "حليب موز كبير", "1000"),
-            Triple("5", "حليب الأخضر", "400"),
-            Triple("5", "سويس رول عدد 12", "750"),
+            Triple("5", "حليب الأخضر", "2000"),
+            Triple("5", "سويس رول عدد 12", "3750"),
             Triple("1", "حليب يمني", "1600"),
-            Triple("3", "عصير أبو مية", "100"),
-            Triple("10", "زبادي", "250"),
-            Triple("5", "فاخر زجاج", "900")
+            Triple("3", "عصير أبو مية", "300"),
+            Triple("10", "زبادي", "2500"),
+            Triple("5", "فاخر زجاج", "4500")
         )
         val lines = MutableList(perPage) { i ->
-            sampleEntries.getOrNull(i)?.let { (q, d, p) ->
-                InvoiceLine(qty = q, description = d, price = p)
+            sampleEntries.getOrNull(i)?.let { (q, d, amt) ->
+                InvoiceLine(qty = q, description = d, manualTotal = amt)
             } ?: InvoiceLine()
         }
         _currentInvoice.update {
@@ -336,15 +543,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         _currentPageIndex.value = 0
+        _hasUnsavedChanges.value = true
         emitMessage("تم تحميل بيانات تجريبية لمعاينة التصميم")
     }
 
+    /**
+     * Thread-safe, duplicate-proof save using a Mutex so rapid taps never create duplicate invoices
+     * or double-increment the invoice number counter.
+     */
     fun saveCurrentInvoice(silent: Boolean = false) {
+        if (_isSaving.value) return
         viewModelScope.launch {
-            val s = repository.getSettingsOnce()
-            val savedId = repository.saveInvoice(_currentInvoice.value, s)
-            _currentInvoice.update { it.copy(id = savedId, updatedAt = System.currentTimeMillis()) }
-            if (!silent) emitMessage("تم حفظ الفاتورة رقم ${_currentInvoice.value.invoiceNumber}")
+            saveMutex.withLock {
+                if (_isSaving.value) return@withLock
+                _isSaving.value = true
+                try {
+                    val s = repository.getSettingsOnce()
+                    val snapshot = _currentInvoice.value
+                    val savedId = repository.saveInvoice(snapshot, s)
+                    _currentInvoice.update { it.copy(id = savedId, updatedAt = System.currentTimeMillis()) }
+                    _hasUnsavedChanges.value = false
+                    if (!silent) emitMessage("تم حفظ الفاتورة رقم ${snapshot.invoiceNumber}")
+                } finally {
+                    _isSaving.value = false
+                }
+            }
         }
     }
 
@@ -358,6 +581,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _currentInvoice.value = loaded.copy(lines = paddedLines)
             _currentPageIndex.value = 0
             _activeLineIndex.value = null
+            _activeCell.value = null
+            _pendingFocusCell.value = null
+            _isMultiSelectMode.value = false
+            _selectedLineIndices.value = emptySet()
+            _hasUnsavedChanges.value = false
             _currentDestination.value = if (goToPreview) AppDestination.PREVIEW else AppDestination.EDITOR
         }
     }
@@ -368,13 +596,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val perPage = s.rowsPerHalf.coerceIn(10, 30) * 2
             val source = repository.getInvoiceById(invoiceId, perPage) ?: return@launch
             val nextNum = formatInvoiceNumber(s.nextInvoiceNumber, s.numberPaddingDigits)
+            val pageAligned = ((source.lines.size.coerceAtLeast(1) - 1) / perPage + 1) * perPage
+            val padded = source.lines.toMutableList()
+            while (padded.size < pageAligned) padded.add(InvoiceLine())
             _currentInvoice.value = source.copy(
                 id = 0L,
                 invoiceNumber = nextNum,
                 date = todayFormatted(),
+                lines = padded,
                 updatedAt = System.currentTimeMillis()
             )
             _currentPageIndex.value = 0
+            _activeLineIndex.value = null
+            _activeCell.value = null
+            _isMultiSelectMode.value = false
+            _selectedLineIndices.value = emptySet()
+            _hasUnsavedChanges.value = true
             _currentDestination.value = AppDestination.EDITOR
             emitMessage("تم نسخ الفاتورة برقم جديد $nextNum")
         }
@@ -385,6 +622,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repository.deleteInvoice(invoiceId)
             if (_currentInvoice.value.id == invoiceId) {
                 createNewInvoice()
+                emitMessage("تم حذف الفاتورة")
             } else {
                 emitMessage("تم حذف الفاتورة")
             }
@@ -417,7 +655,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val updated = transform(settings.value)
             repository.saveSettings(updated)
-            // Keep active invoice line list padded to new page size
             val perPage = updated.rowsPerHalf.coerceIn(10, 30) * 2
             _currentInvoice.update { inv ->
                 val list = inv.lines.toMutableList()

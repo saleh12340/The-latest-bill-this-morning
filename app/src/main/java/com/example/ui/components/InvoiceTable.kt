@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -26,40 +28,56 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.ActiveCell
 import com.example.data.AppSettings
 import com.example.data.CatalogItemSuggestion
+import com.example.data.CellNavDirection
 import com.example.data.Invoice
+import com.example.data.InvoiceCellField
 import com.example.data.InvoiceLine
 import com.example.data.formatAmount
 import com.example.data.formatDigitsForDisplay
 import com.example.ui.theme.CairoFontFamily
 import com.example.ui.theme.InkBlack
 import com.example.ui.theme.InvoiceBlueContainer
+import com.example.ui.theme.InvoiceRedContainer
+import com.example.ui.theme.InvoiceRedNumber
 import com.example.ui.theme.InvoiceRoyalBlue
 import com.example.ui.theme.PaperWhite
 import com.example.ui.theme.SuccessGreen
@@ -74,9 +92,17 @@ fun InvoiceDualTableSection(
     inkColor: Color,
     editable: Boolean,
     activeLineIndex: Int?,
+    activeCell: ActiveCell?,
+    pendingFocusCell: ActiveCell?,
+    isMultiSelectMode: Boolean,
+    selectedLineIndices: Set<Int>,
     itemSuggestions: List<CatalogItemSuggestion>,
     onSelectLine: (Int) -> Unit,
-    onUpdateLine: (index: Int, qty: String?, description: String?, price: String?) -> Unit,
+    onSelectCell: (ActiveCell) -> Unit,
+    onNavigateCell: (ActiveCell, CellNavDirection) -> Unit,
+    onConsumePendingFocus: () -> Unit,
+    onToggleRowSelection: (Int) -> Unit,
+    onUpdateLine: (index: Int, qty: String?, description: String?, price: String?, manualTotal: String?) -> Unit,
     onToggleLineReceived: (Int) -> Unit,
     onAdvanceFromLine: (Int) -> Unit,
     modifier: Modifier = Modifier
@@ -92,6 +118,24 @@ fun InvoiceDualTableSection(
         " ${settings.currencySymbol}"
     } else ""
 
+    // FocusRequester registry for instant arrow/Enter jumps without dismissing the soft keyboard
+    val focusRequesters = remember(pageIndex, rowsPerHalf) {
+        mutableMapOf<ActiveCell, FocusRequester>()
+    }
+    fun requesterFor(cell: ActiveCell): FocusRequester =
+        focusRequesters.getOrPut(cell) { FocusRequester() }
+
+    LaunchedEffect(pendingFocusCell, pageIndex) {
+        val target = pendingFocusCell ?: return@LaunchedEffect
+        val pageStart = pageIndex * rowsPerHalf * 2
+        val pageEnd = pageStart + rowsPerHalf * 2
+        if (target.lineIndex in pageStart until pageEnd) {
+            withFrameNanos { }
+            runCatching { focusRequesters[target]?.requestFocus() }
+            onConsumePendingFocus()
+        }
+    }
+
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Column(modifier = modifier.fillMaxWidth()) {
             // Dual-half side by side: LEFT half physically left, RIGHT half physically right
@@ -101,7 +145,7 @@ fun InvoiceDualTableSection(
                     .weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(2.5.dp)
             ) {
-                // Physical LEFT HALF (receives overflow after right half fills!)
+                // Physical LEFT HALF (receives overflow after right half fills)
                 InvoiceHalfTable(
                     startIndex = leftStart,
                     rowCount = rowsPerHalf,
@@ -112,8 +156,15 @@ fun InvoiceDualTableSection(
                     inkColor = inkColor,
                     editable = editable,
                     activeLineIndex = activeLineIndex,
+                    activeCell = activeCell,
+                    isMultiSelectMode = isMultiSelectMode,
+                    selectedLineIndices = selectedLineIndices,
                     itemSuggestions = itemSuggestions,
+                    requesterFor = ::requesterFor,
                     onSelectLine = onSelectLine,
+                    onSelectCell = onSelectCell,
+                    onNavigateCell = onNavigateCell,
+                    onToggleRowSelection = onToggleRowSelection,
                     onUpdateLine = onUpdateLine,
                     onToggleLineReceived = onToggleLineReceived,
                     onAdvanceFromLine = onAdvanceFromLine,
@@ -122,7 +173,7 @@ fun InvoiceDualTableSection(
                         .fillMaxHeight()
                 )
 
-                // Physical RIGHT HALF (primary entry starts here just like Arabic pads!)
+                // Physical RIGHT HALF (primary entry starts here like Arabic invoice pads)
                 InvoiceHalfTable(
                     startIndex = rightStart,
                     rowCount = rowsPerHalf,
@@ -133,8 +184,15 @@ fun InvoiceDualTableSection(
                     inkColor = inkColor,
                     editable = editable,
                     activeLineIndex = activeLineIndex,
+                    activeCell = activeCell,
+                    isMultiSelectMode = isMultiSelectMode,
+                    selectedLineIndices = selectedLineIndices,
                     itemSuggestions = itemSuggestions,
+                    requesterFor = ::requesterFor,
                     onSelectLine = onSelectLine,
+                    onSelectCell = onSelectCell,
+                    onNavigateCell = onNavigateCell,
+                    onToggleRowSelection = onToggleRowSelection,
                     onUpdateLine = onUpdateLine,
                     onToggleLineReceived = onToggleLineReceived,
                     onAdvanceFromLine = onAdvanceFromLine,
@@ -144,7 +202,7 @@ fun InvoiceDualTableSection(
                 )
             }
 
-            // Optional Grand Total Bar directly beneath both halves
+            // Grand Total Bar directly beneath both halves
             if (settings.showGrandTotalBar) {
                 Spacer(modifier = Modifier.height(3.dp))
                 Surface(
@@ -160,7 +218,8 @@ fun InvoiceDualTableSection(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        val grandText = if (grandTotal == 0.0 && invoice.lines.none { it.lineTotal(settings.roundingMode) != null }) {
+                        val hasAnyTotal = invoice.lines.any { it.lineTotal(settings.roundingMode) != null }
+                        val grandText = if (!hasAnyTotal) {
                             ""
                         } else {
                             formatAmount(grandTotal, settings.roundingMode, settings.useArabicDigits) + currencySuffix
@@ -169,7 +228,7 @@ fun InvoiceDualTableSection(
                             text = grandText.ifBlank { "—" },
                             color = InvoiceRoyalBlue,
                             fontFamily = handwritingFont,
-                            fontSize = 11.5.sp,
+                            fontSize = 11.8.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.testTag("grand_total_value")
                         )
@@ -178,17 +237,17 @@ fun InvoiceDualTableSection(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "(عدد الأصناف: ${formatDigitsForDisplay(invoice.filledItemsCount().toString(), settings.useArabicDigits)})",
+                                text = "(الأصناف: ${formatDigitsForDisplay(invoice.filledItemsCount().toString(), settings.useArabicDigits)})",
                                 color = InkBlack.copy(alpha = 0.72f),
                                 fontFamily = CairoFontFamily,
-                                fontSize = 6.8.sp,
+                                fontSize = 7.sp,
                                 style = TextStyle(textDirection = TextDirection.Rtl)
                             )
                             Text(
                                 text = "الإجمالي العام",
                                 color = InvoiceRoyalBlue,
                                 fontFamily = CairoFontFamily,
-                                fontSize = 8.5.sp,
+                                fontSize = 8.8.sp,
                                 fontWeight = FontWeight.Bold,
                                 style = TextStyle(textDirection = TextDirection.Rtl)
                             )
@@ -228,38 +287,37 @@ private fun InvoiceHalfTable(
     inkColor: Color,
     editable: Boolean,
     activeLineIndex: Int?,
+    activeCell: ActiveCell?,
+    isMultiSelectMode: Boolean,
+    selectedLineIndices: Set<Int>,
     itemSuggestions: List<CatalogItemSuggestion>,
+    requesterFor: (ActiveCell) -> FocusRequester,
     onSelectLine: (Int) -> Unit,
-    onUpdateLine: (index: Int, qty: String?, description: String?, price: String?) -> Unit,
+    onSelectCell: (ActiveCell) -> Unit,
+    onNavigateCell: (ActiveCell, CellNavDirection) -> Unit,
+    onToggleRowSelection: (Int) -> Unit,
+    onUpdateLine: (index: Int, qty: String?, description: String?, price: String?, manualTotal: String?) -> Unit,
     onToggleLineReceived: (Int) -> Unit,
     onAdvanceFromLine: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val showPrice = settings.showPriceColumn
-    val showTotal = settings.showTotalColumn
-
-    // Dynamic column weights matching original Arabic invoice layout (Description widest on left, numeric columns on right)
-    val descWeight = when {
-        showPrice && showTotal -> 2.15f
-        showPrice || showTotal -> 2.65f
-        else -> 3.4f
-    }
-    val qtyWeight = 0.72f
-    val priceWeight = 0.85f
-    val totalWeight = 0.95f
+    // Simplified 3-column layout (Price column removed permanently): Description | Qty | Amount
+    val showAmount = settings.showTotalColumn
+    val descWeight = if (showAmount) 2.45f else 3.35f
+    val qtyWeight = 0.78f
+    val amountWeight = 1.12f
 
     Column(modifier = modifier) {
-        // Double-bordered rounded header row matching the printed template
+        // Double-bordered rounded header row
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(22.dp),
             shape = RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp),
-            color = Color.Transparent,
+            color = InvoiceBlueContainer.copy(alpha = 0.14f),
             border = BorderStroke(1.1.dp, InkBlack)
         ) {
             Row(modifier = Modifier.fillMaxSize()) {
-                // LEFT: Description
                 TableHeaderCell(
                     arLabel = "التفاصيـــــل",
                     enLabel = "Description",
@@ -268,7 +326,6 @@ private fun InvoiceHalfTable(
                         .fillMaxHeight()
                 )
                 VerticalTableDivider()
-                // Qty
                 TableHeaderCell(
                     arLabel = "العدد",
                     enLabel = "Qty.",
@@ -276,23 +333,13 @@ private fun InvoiceHalfTable(
                         .weight(qtyWeight)
                         .fillMaxHeight()
                 )
-                if (showPrice) {
+                if (showAmount) {
                     VerticalTableDivider()
                     TableHeaderCell(
-                        arLabel = "السعر",
-                        enLabel = "Price",
+                        arLabel = "المبلغ",
+                        enLabel = "Amount",
                         modifier = Modifier
-                            .weight(priceWeight)
-                            .fillMaxHeight()
-                    )
-                }
-                if (showTotal) {
-                    VerticalTableDivider()
-                    TableHeaderCell(
-                        arLabel = "الإجمالي",
-                        enLabel = "Total",
-                        modifier = Modifier
-                            .weight(totalWeight)
+                            .weight(amountWeight)
                             .fillMaxHeight()
                     )
                 }
@@ -311,27 +358,33 @@ private fun InvoiceHalfTable(
             for (offset in 0 until rowCount) {
                 val globalIndex = startIndex + offset
                 val line = lines.getOrNull(globalIndex) ?: InvoiceLine()
-                val isSelected = editable && activeLineIndex == globalIndex
+                val isSelectedRow = editable && activeLineIndex == globalIndex
+                val isCheckedForDelete = isMultiSelectMode && globalIndex in selectedLineIndices
                 val isLast = offset == rowCount - 1
 
                 InvoiceGridRow(
                     globalIndex = globalIndex,
                     line = line,
-                    showPrice = showPrice,
-                    showTotal = showTotal,
+                    showAmount = showAmount,
                     descWeight = descWeight,
                     qtyWeight = qtyWeight,
-                    priceWeight = priceWeight,
-                    totalWeight = totalWeight,
+                    amountWeight = amountWeight,
                     settings = settings,
                     handwritingFont = handwritingFont,
                     inkColor = inkColor,
                     editable = editable,
-                    isSelected = isSelected,
+                    isSelected = isSelectedRow,
+                    activeCellField = activeCell?.takeIf { it.lineIndex == globalIndex }?.field,
+                    isMultiSelectMode = isMultiSelectMode,
+                    isCheckedForDelete = isCheckedForDelete,
                     isLast = isLast,
                     itemSuggestions = itemSuggestions,
+                    requesterFor = requesterFor,
                     onSelect = { onSelectLine(globalIndex) },
-                    onUpdate = { q, d, p -> onUpdateLine(globalIndex, q, d, p) },
+                    onSelectField = { field -> onSelectCell(ActiveCell(globalIndex, field)) },
+                    onNavigate = { field, dir -> onNavigateCell(ActiveCell(globalIndex, field), dir) },
+                    onToggleRowSelection = { onToggleRowSelection(globalIndex) },
+                    onUpdate = { q, d, p, m -> onUpdateLine(globalIndex, q, d, p, m) },
                     onToggleReceived = { onToggleLineReceived(globalIndex) },
                     onAdvance = { onAdvanceFromLine(globalIndex) },
                     modifier = Modifier
@@ -343,7 +396,7 @@ private fun InvoiceHalfTable(
 
         Spacer(modifier = Modifier.height(2.dp))
 
-        // Half Total pill matching original template bottom box ("الإجمالي")
+        // Half Total pill ("الإجمالي")
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -373,7 +426,7 @@ private fun InvoiceHalfTable(
                         text = totalDisplay,
                         color = inkColor,
                         fontFamily = handwritingFont,
-                        fontSize = (settings.invoiceFontSizeSp - 0.8f).coerceAtLeast(7f).sp,
+                        fontSize = (settings.invoiceFontSizeSp - 0.6f).coerceAtLeast(7.2f).sp,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
@@ -417,8 +470,8 @@ private fun TableHeaderCell(
             text = arLabel,
             color = InkBlack,
             fontFamily = CairoFontFamily,
-            fontSize = 6.4.sp,
-            lineHeight = 7.5.sp,
+            fontSize = 6.8.sp,
+            lineHeight = 7.8.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
             style = TextStyle(textDirection = TextDirection.Rtl),
@@ -453,41 +506,65 @@ private fun VerticalTableDivider() {
 private fun InvoiceGridRow(
     globalIndex: Int,
     line: InvoiceLine,
-    showPrice: Boolean,
-    showTotal: Boolean,
+    showAmount: Boolean,
     descWeight: Float,
     qtyWeight: Float,
-    priceWeight: Float,
-    totalWeight: Float,
+    amountWeight: Float,
     settings: AppSettings,
     handwritingFont: FontFamily,
     inkColor: Color,
     editable: Boolean,
     isSelected: Boolean,
+    activeCellField: InvoiceCellField?,
+    isMultiSelectMode: Boolean,
+    isCheckedForDelete: Boolean,
     isLast: Boolean,
     itemSuggestions: List<CatalogItemSuggestion>,
+    requesterFor: (ActiveCell) -> FocusRequester,
     onSelect: () -> Unit,
-    onUpdate: (qty: String?, description: String?, price: String?) -> Unit,
+    onSelectField: (InvoiceCellField) -> Unit,
+    onNavigate: (InvoiceCellField, CellNavDirection) -> Unit,
+    onToggleRowSelection: () -> Unit,
+    onUpdate: (qty: String?, description: String?, price: String?, manualTotal: String?) -> Unit,
     onToggleReceived: () -> Unit,
     onAdvance: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val fontSize = settings.invoiceFontSizeSp.coerceIn(7f, 15f).sp
-    val numFontSize = (settings.invoiceFontSizeSp - 1.2f).coerceIn(6.5f, 13f).sp
+    val numFontSize = (settings.invoiceFontSizeSp - 0.8f).coerceIn(6.8f, 13.5f).sp
     val showCheckmark = if (editable) {
-        settings.showWarehouseCheckmarks && !line.isBlank
+        !isMultiSelectMode && settings.showWarehouseCheckmarks && !line.isBlank
     } else {
         settings.includeWarehouseChecksInExport && !line.isBlank
     }
+    val showMultiCheckbox = editable && isMultiSelectMode && !line.isBlank
+
     val rowBg = when {
+        isCheckedForDelete -> InvoiceRedContainer.copy(alpha = 0.65f)
         isSelected -> InvoiceBlueContainer.copy(alpha = 0.42f)
         line.isReceivedInWarehouse && showCheckmark -> SuccessGreenContainer.copy(alpha = 0.48f)
         else -> Color.Transparent
     }
 
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    LaunchedEffect(activeCellField) {
+        if (activeCellField != null) {
+            bringIntoViewRequester.bringIntoView()
+        }
+    }
+
     var descFocused by remember { mutableStateOf(false) }
+    var descState by remember(globalIndex) {
+        mutableStateOf(TextFieldValue(line.description, TextRange(line.description.length)))
+    }
+    LaunchedEffect(line.description) {
+        if (descState.text != line.description) {
+            descState = TextFieldValue(line.description, TextRange(line.description.length))
+        }
+    }
+
     val matchingItems = remember(line.description, itemSuggestions, descFocused) {
-        if (!editable || !descFocused) {
+        if (!editable || !descFocused || isMultiSelectMode) {
             emptyList()
         } else {
             val q = line.description.trim()
@@ -496,27 +573,48 @@ private fun InvoiceGridRow(
         }
     }
 
+    val leftPadDp = if (showCheckmark || showMultiCheckbox) 15.dp else 2.dp
+
     Row(
         modifier = modifier
+            .bringIntoViewRequester(bringIntoViewRequester)
             .background(rowBg)
-            .clickable(enabled = editable) { onSelect() },
+            .clickable(enabled = editable) {
+                if (isMultiSelectMode && !line.isBlank) {
+                    onToggleRowSelection()
+                } else {
+                    onSelect()
+                }
+            },
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Description cell with dotted bottom rule matching printed pad
+        // Description cell with dotted bottom rule
         Box(
             modifier = Modifier
                 .weight(descWeight)
-                .fillMaxHeight(),
+                .fillMaxHeight()
+                .background(
+                    if (editable && activeCellField == InvoiceCellField.DESCRIPTION) {
+                        InvoiceRoyalBlue.copy(alpha = 0.08f)
+                    } else Color.Transparent
+                ),
             contentAlignment = Alignment.Center
         ) {
-            if (editable) {
+            if (editable && !isMultiSelectMode) {
                 BasicTextField(
-                    value = line.description,
-                    onValueChange = { onUpdate(null, it, null) },
+                    value = descState,
+                    onValueChange = { next ->
+                        descState = next
+                        if (next.text != line.description) {
+                            onUpdate(null, next.text, null, null)
+                        }
+                    },
                     singleLine = true,
                     cursorBrush = SolidColor(InvoiceRoyalBlue),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    keyboardActions = KeyboardActions(onNext = { onAdvance() }),
+                    keyboardActions = KeyboardActions(
+                        onNext = { onNavigate(InvoiceCellField.DESCRIPTION, CellNavDirection.ENTER_NEXT) }
+                    ),
                     textStyle = TextStyle(
                         color = inkColor,
                         fontFamily = handwritingFont,
@@ -527,10 +625,47 @@ private fun InvoiceGridRow(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = if (showCheckmark) 15.dp else 2.dp, end = 2.dp)
+                        .padding(start = leftPadDp, end = 2.dp)
+                        .focusRequester(requesterFor(ActiveCell(globalIndex, InvoiceCellField.DESCRIPTION)))
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (event.key) {
+                                Key.DirectionDown -> {
+                                    onNavigate(InvoiceCellField.DESCRIPTION, CellNavDirection.DOWN)
+                                    true
+                                }
+                                Key.DirectionUp -> {
+                                    onNavigate(InvoiceCellField.DESCRIPTION, CellNavDirection.UP)
+                                    true
+                                }
+                                Key.Enter, Key.NumPadEnter -> {
+                                    onNavigate(InvoiceCellField.DESCRIPTION, CellNavDirection.ENTER_NEXT)
+                                    true
+                                }
+                                Key.DirectionRight -> {
+                                    val len = descState.text.length
+                                    val sel = descState.selection
+                                    val atEdgeOrEmpty = len == 0 || (sel.min == 0 && sel.max == len) || sel.max == len
+                                    if (atEdgeOrEmpty) {
+                                        onNavigate(InvoiceCellField.DESCRIPTION, CellNavDirection.RIGHT)
+                                        true
+                                    } else false
+                                }
+                                Key.DirectionLeft -> {
+                                    val len = descState.text.length
+                                    val sel = descState.selection
+                                    val atEdgeOrEmpty = len == 0 || (sel.min == 0 && sel.max == len) || sel.min == 0
+                                    if (atEdgeOrEmpty) {
+                                        onNavigate(InvoiceCellField.DESCRIPTION, CellNavDirection.LEFT)
+                                        true
+                                    } else false
+                                }
+                                else -> false
+                            }
+                        }
                         .onFocusChanged { state ->
                             descFocused = state.isFocused
-                            if (state.isFocused) onSelect()
+                            if (state.isFocused) onSelectField(InvoiceCellField.DESCRIPTION)
                         }
                         .testTag("cell_desc_$globalIndex")
                 )
@@ -549,11 +684,43 @@ private fun InvoiceGridRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = if (showCheckmark) 15.dp else 2.dp, end = 2.dp)
+                        .padding(start = leftPadDp, end = 2.dp)
                 )
             }
 
-            if (showCheckmark) {
+            // Multi-select checkbox (for bulk row deletion) OR Warehouse receiving checkbox
+            if (showMultiCheckbox) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 1.5.dp)
+                        .width(12.dp)
+                        .height(12.dp)
+                        .background(
+                            color = if (isCheckedForDelete) InvoiceRedNumber else PaperWhite,
+                            shape = RoundedCornerShape(3.dp)
+                        )
+                        .border(
+                            width = 0.9.dp,
+                            color = if (isCheckedForDelete) InvoiceRedNumber else InkBlack.copy(alpha = 0.55f),
+                            shape = RoundedCornerShape(3.dp)
+                        )
+                        .clickable(onClick = onToggleRowSelection)
+                        .testTag("cell_select_delete_$globalIndex"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isCheckedForDelete) {
+                        Text(
+                            text = "✓",
+                            color = PaperWhite,
+                            fontSize = 8.sp,
+                            lineHeight = 8.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+                        )
+                    }
+                }
+            } else if (showCheckmark) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
@@ -595,30 +762,20 @@ private fun InvoiceGridRow(
                     matchingItems.forEach { item ->
                         DropdownMenuItem(
                             text = {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(
-                                        text = item.name,
-                                        fontFamily = CairoFontFamily,
-                                        fontSize = 12.sp,
-                                        style = TextStyle(textDirection = TextDirection.Rtl)
-                                    )
-                                    if (item.defaultPrice.isNotBlank()) {
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = item.defaultPrice,
-                                            fontSize = 11.sp,
-                                            color = InvoiceRoyalBlue
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = item.name,
+                                    fontFamily = CairoFontFamily,
+                                    fontSize = 12.sp,
+                                    style = TextStyle(textDirection = TextDirection.Rtl)
+                                )
                             },
                             onClick = {
+                                // Preserve catalog defaultPrice silently in line.price (hidden from table)
                                 val nextPrice = line.price.ifBlank { item.defaultPrice }
-                                onUpdate(null, item.name, nextPrice.ifBlank { null })
+                                descState = TextFieldValue(item.name, TextRange(item.name.length))
+                                onUpdate(null, item.name, nextPrice.ifBlank { null }, null)
                                 descFocused = false
+                                onNavigate(InvoiceCellField.DESCRIPTION, CellNavDirection.ENTER_NEXT)
                             }
                         )
                     }
@@ -645,108 +802,106 @@ private fun InvoiceGridRow(
 
         VerticalTableDivider()
 
-        // Qty cell
+        // Qty cell (auto-selects all text on focus, full arrow-key navigation)
         NumericCell(
-            value = line.qty,
+            rawValue = line.qty,
             displayValue = formatDigitsForDisplay(line.qty, settings.useArabicDigits),
-            editable = editable,
+            editable = editable && !isMultiSelectMode,
+            isFocusedField = editable && activeCellField == InvoiceCellField.QTY,
             fontFamily = handwritingFont,
             fontSize = numFontSize,
             inkColor = inkColor,
             isLast = isLast,
             tag = "cell_qty_$globalIndex",
-            onFocus = onSelect,
-            onValueChange = { onUpdate(it, null, null) },
-            onNext = onAdvance,
+            focusRequester = requesterFor(ActiveCell(globalIndex, InvoiceCellField.QTY)),
+            onFocus = { onSelectField(InvoiceCellField.QTY) },
+            onValueChange = { onUpdate(it, null, null, null) },
+            onNavigate = { dir -> onNavigate(InvoiceCellField.QTY, dir) },
+            onNext = { onNavigate(InvoiceCellField.QTY, CellNavDirection.ENTER_NEXT) },
             modifier = Modifier
                 .weight(qtyWeight)
                 .fillMaxHeight()
         )
 
-        // Optional Price cell
-        if (showPrice) {
+        // Editable Amount cell (replaces unit price column; supports direct entry OR legacy qty*price!)
+        if (showAmount) {
             VerticalTableDivider()
+            val editAmountText = line.amountInputText(settings.roundingMode)
+            val displayAmountText = line.lineTotal(settings.roundingMode)?.let {
+                formatAmount(it, settings.roundingMode, settings.useArabicDigits)
+            } ?: ""
             NumericCell(
-                value = line.price,
-                displayValue = formatDigitsForDisplay(line.price, settings.useArabicDigits),
-                editable = editable,
+                rawValue = editAmountText,
+                displayValue = displayAmountText,
+                editable = editable && !isMultiSelectMode,
+                isFocusedField = editable && activeCellField == InvoiceCellField.AMOUNT,
                 fontFamily = handwritingFont,
                 fontSize = numFontSize,
                 inkColor = inkColor,
                 isLast = isLast,
-                tag = "cell_price_$globalIndex",
-                onFocus = onSelect,
-                onValueChange = { onUpdate(null, null, it) },
-                onNext = onAdvance,
+                tag = "cell_amount_$globalIndex",
+                focusRequester = requesterFor(ActiveCell(globalIndex, InvoiceCellField.AMOUNT)),
+                onFocus = { onSelectField(InvoiceCellField.AMOUNT) },
+                onValueChange = { typed ->
+                    // User directly entered the line amount; keep legacy unit price untouched unless cleared
+                    onUpdate(null, null, null, typed)
+                },
+                onNavigate = { dir -> onNavigate(InvoiceCellField.AMOUNT, dir) },
+                onNext = { onNavigate(InvoiceCellField.AMOUNT, CellNavDirection.ENTER_NEXT) },
                 modifier = Modifier
-                    .weight(priceWeight)
+                    .weight(amountWeight)
                     .fillMaxHeight()
             )
-        }
-
-        // Optional Total Amount cell (auto-calculated!)
-        if (showTotal) {
-            VerticalTableDivider()
-            val computed = line.lineTotal(settings.roundingMode)
-            val totalStr = computed?.let {
-                formatAmount(it, settings.roundingMode, settings.useArabicDigits)
-            } ?: ""
-            Box(
-                modifier = Modifier
-                    .weight(totalWeight)
-                    .fillMaxHeight(),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = totalStr,
-                    color = inkColor,
-                    fontFamily = handwritingFont,
-                    fontSize = numFontSize,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Clip,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 1.dp)
-                )
-                if (!isLast) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(0.6.dp)
-                            .align(Alignment.BottomCenter)
-                            .background(InkBlack.copy(alpha = 0.72f))
-                    )
-                }
-            }
         }
     }
 }
 
 @Composable
 private fun NumericCell(
-    value: String,
+    rawValue: String,
     displayValue: String,
     editable: Boolean,
+    isFocusedField: Boolean,
     fontFamily: FontFamily,
     fontSize: androidx.compose.ui.unit.TextUnit,
     inkColor: Color,
     isLast: Boolean,
     tag: String,
+    focusRequester: FocusRequester,
     onFocus: () -> Unit,
     onValueChange: (String) -> Unit,
+    onNavigate: (CellNavDirection) -> Unit,
     onNext: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var fieldState by remember(tag) {
+        mutableStateOf(TextFieldValue(rawValue, TextRange(rawValue.length)))
+    }
+    var wasFocused by remember { mutableStateOf(false) }
+
+    LaunchedEffect(rawValue) {
+        if (fieldState.text != rawValue) {
+            fieldState = TextFieldValue(
+                text = rawValue,
+                selection = if (wasFocused) TextRange(0, rawValue.length) else TextRange(rawValue.length)
+            )
+        }
+    }
+
     Box(
-        modifier = modifier,
+        modifier = modifier
+            .background(if (isFocusedField) InvoiceRoyalBlue.copy(alpha = 0.08f) else Color.Transparent),
         contentAlignment = Alignment.Center
     ) {
         if (editable) {
             BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
+                value = fieldState,
+                onValueChange = { next ->
+                    fieldState = next
+                    if (next.text != rawValue) {
+                        onValueChange(next.text)
+                    }
+                },
                 singleLine = true,
                 cursorBrush = SolidColor(InvoiceRoyalBlue),
                 keyboardOptions = KeyboardOptions(
@@ -758,13 +913,51 @@ private fun NumericCell(
                     color = inkColor,
                     fontFamily = fontFamily,
                     fontSize = fontSize,
+                    fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center,
                     platformStyle = PlatformTextStyle(includeFontPadding = false)
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 1.dp)
-                    .onFocusChanged { if (it.isFocused) onFocus() }
+                    .focusRequester(focusRequester)
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (event.key) {
+                            Key.DirectionDown -> {
+                                onNavigate(CellNavDirection.DOWN)
+                                true
+                            }
+                            Key.DirectionUp -> {
+                                onNavigate(CellNavDirection.UP)
+                                true
+                            }
+                            Key.DirectionLeft -> {
+                                onNavigate(CellNavDirection.LEFT)
+                                true
+                            }
+                            Key.DirectionRight -> {
+                                onNavigate(CellNavDirection.RIGHT)
+                                true
+                            }
+                            Key.Enter, Key.NumPadEnter -> {
+                                onNext()
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                    .onFocusChanged { state ->
+                        if (state.isFocused && !wasFocused) {
+                            // Auto-select all text when entering a numeric cell for instant replacement
+                            fieldState = TextFieldValue(
+                                text = rawValue,
+                                selection = TextRange(0, rawValue.length)
+                            )
+                            onFocus()
+                        }
+                        wasFocused = state.isFocused
+                    }
                     .testTag(tag)
             )
         } else {
@@ -773,6 +966,7 @@ private fun NumericCell(
                 color = inkColor,
                 fontFamily = fontFamily,
                 fontSize = fontSize,
+                fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Clip,

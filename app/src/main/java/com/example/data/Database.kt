@@ -148,6 +148,7 @@ object InvoiceJsonCodec {
                 .put("qty", line.qty)
                 .put("description", line.description)
                 .put("price", line.price)
+                .put("manualTotal", line.manualTotal)
                 .put("isReceivedInWarehouse", line.isReceivedInWarehouse)
             arr.put(obj)
         }
@@ -166,7 +167,8 @@ object InvoiceJsonCodec {
                         qty = obj.optString("qty"),
                         description = obj.optString("description"),
                         price = obj.optString("price"),
-                        isReceivedInWarehouse = obj.optBoolean("isReceivedInWarehouse", false)
+                        isReceivedInWarehouse = obj.optBoolean("isReceivedInWarehouse", false),
+                        manualTotal = obj.optString("manualTotal", "")
                     )
                 )
             }

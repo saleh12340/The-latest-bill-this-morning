@@ -155,4 +155,119 @@ class InvoiceLogicTest {
         assertTrue(bmp.byteCount > 0)
         bmp.recycle()
     }
+
+    @Test
+    fun manualTotal_andLegacyPrice_coexistAndPreserveStoredPrices() {
+        val mixedLines = listOf(
+            // New direct-amount entry without unit price
+            InvoiceLine(qty = "2", description = "سكر", price = "", manualTotal = "1500"),
+            // Legacy row with stored unit price and no manualTotal
+            InvoiceLine(qty = "3", description = "رز", price = "400", manualTotal = ""),
+            // Legacy row edited directly to a new amount -> preserves legacy price in storage!
+            InvoiceLine(qty = "4", description = "زيت", price = "500", manualTotal = "1900")
+        )
+        val invoice = Invoice(lines = mixedLines)
+        assertEquals(1500.0, mixedLines[0].lineTotal(NumberRounding.TWO_DECIMALS)!!, 0.0001)
+        assertEquals(1200.0, mixedLines[1].lineTotal(NumberRounding.TWO_DECIMALS)!!, 0.0001)
+        assertEquals(1900.0, mixedLines[2].lineTotal(NumberRounding.TWO_DECIMALS)!!, 0.0001)
+        assertEquals("1200", mixedLines[1].amountInputText(NumberRounding.TWO_DECIMALS))
+        assertEquals(4600.0, invoice.grandTotal(NumberRounding.TWO_DECIMALS), 0.0001)
+
+        // JSON round-trip keeps both manualTotal and original legacy price intact
+        val decoded = InvoiceJsonCodec.decodeLines(InvoiceJsonCodec.encodeLines(mixedLines), minRows = 3)
+        assertEquals("1500", decoded[0].manualTotal)
+        assertEquals("400", decoded[1].price)
+        assertEquals("", decoded[1].manualTotal)
+        assertEquals("500", decoded[2].price)
+        assertEquals("1900", decoded[2].manualTotal)
+    }
+
+    @Test
+    fun arrowAndEnterNavigation_handlesColumnsHalvesAndNewPage() {
+        val rowsPerHalf = 21
+        val totalLines = 42
+
+        // Within a row: DESCRIPTION -> QTY -> AMOUNT -> next row DESCRIPTION
+        val start = com.example.data.ActiveCell(0, com.example.data.InvoiceCellField.DESCRIPTION)
+        val toQty = com.example.data.computeNextCell(start, com.example.data.CellNavDirection.ENTER_NEXT, rowsPerHalf, totalLines, true)
+        assertEquals(com.example.data.ActiveCell(0, com.example.data.InvoiceCellField.QTY), toQty)
+
+        val toAmt = com.example.data.computeNextCell(toQty!!, com.example.data.CellNavDirection.ENTER_NEXT, rowsPerHalf, totalLines, true)
+        assertEquals(com.example.data.ActiveCell(0, com.example.data.InvoiceCellField.AMOUNT), toAmt)
+
+        val toNextRow = com.example.data.computeNextCell(toAmt!!, com.example.data.CellNavDirection.ENTER_NEXT, rowsPerHalf, totalLines, true)
+        assertEquals(com.example.data.ActiveCell(1, com.example.data.InvoiceCellField.DESCRIPTION), toNextRow)
+
+        // Right/Left arrows across halves on same row
+        val jumpLeftHalf = com.example.data.computeNextCell(start, com.example.data.CellNavDirection.LEFT, rowsPerHalf, totalLines, true)
+        assertEquals(com.example.data.ActiveCell(21, com.example.data.InvoiceCellField.AMOUNT), jumpLeftHalf)
+
+        val jumpBackRightHalf = com.example.data.computeNextCell(jumpLeftHalf!!, com.example.data.CellNavDirection.RIGHT, rowsPerHalf, totalLines, true)
+        assertEquals(com.example.data.ActiveCell(0, com.example.data.InvoiceCellField.DESCRIPTION), jumpBackRightHalf)
+
+        // Up/Down arrows smoothly cross Right half bottom <-> Left half top
+        val downToLeftHalf = com.example.data.computeNextCell(
+            com.example.data.ActiveCell(20, com.example.data.InvoiceCellField.QTY),
+            com.example.data.CellNavDirection.DOWN, rowsPerHalf, totalLines, true
+        )
+        assertEquals(com.example.data.ActiveCell(21, com.example.data.InvoiceCellField.QTY), downToLeftHalf)
+
+        val upToRightHalf = com.example.data.computeNextCell(
+            downToLeftHalf!!,
+            com.example.data.CellNavDirection.UP, rowsPerHalf, totalLines, true
+        )
+        assertEquals(com.example.data.ActiveCell(20, com.example.data.InvoiceCellField.QTY), upToRightHalf)
+
+        // Enter at very end of last page returns null -> signals automatic new page creation
+        val endPage = com.example.data.computeNextCell(
+            com.example.data.ActiveCell(41, com.example.data.InvoiceCellField.AMOUNT),
+            com.example.data.CellNavDirection.ENTER_NEXT, rowsPerHalf, totalLines, true
+        )
+        assertNull(endPage)
+    }
+
+    @Test
+    fun roomPersistence_editDeletePageAndDeleteInvoice_preservesOtherData() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(
+            context,
+            com.example.data.AppDatabase::class.java
+        ).allowMainThreadQueries().build()
+        try {
+            val repo = com.example.data.InvoiceRepository(context, db)
+            val settings = AppSettings()
+
+            // Create and save invoice spanning 2 pages with legacy price + direct amount
+            val lines = MutableList(50) { i ->
+                InvoiceLine(qty = "1", description = "صنف $i", manualTotal = "100")
+            }
+            lines[0] = InvoiceLine(qty = "2", description = "فول قديم", price = "300", manualTotal = "")
+            val id1 = repo.saveInvoice(
+                Invoice(invoiceNumber = "0400", customerName = "أحمد صالح", paymentType = PaymentType.CREDIT, lines = lines),
+                settings
+            )
+
+            // Re-open & edit an item + delete an item + verify recalculation
+            val loaded = repo.getInvoiceById(id1, 0)!!
+            assertEquals("أحمد صالح", loaded.customerName)
+            assertEquals(5500.0, loaded.grandTotal(settings.roundingMode), 0.0001)
+            assertEquals("300", loaded.lines[0].price)
+
+            val editedLines = loaded.lines.toMutableList()
+            editedLines[1] = editedLines[1].copy(manualTotal = "250")
+            editedLines.removeAt(2)
+            repo.saveInvoice(loaded.copy(lines = editedLines), settings)
+
+            val afterEdit = repo.getInvoiceById(id1, 0)!!
+            assertEquals(49, afterEdit.filledItemsCount())
+            assertEquals(5550.0, afterEdit.grandTotal(settings.roundingMode), 0.0001)
+            assertEquals("300", afterEdit.lines[0].price)
+
+            // Delete the invoice and verify clean removal
+            repo.deleteInvoice(id1)
+            assertNull(repo.getInvoiceById(id1, 0))
+        } finally {
+            db.close()
+        }
+    }
 }
