@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0f4c9c">
+  <meta name="description" content="فاتورة العزي - نظام فواتير محلي يعمل دون إنترنت">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./styles.css">
+  <title>فاتورة العزي</title>
+</head>
+<body>
+  <header class="topbar">
+    <div><strong id="shop-title">فاتورة العزي</strong><small>نظام فواتير محلي</small></div>
+    <button id="menu-toggle" class="icon-button" aria-label="القائمة">☰</button>
+  </header>
+  <nav id="main-nav" class="nav">
+    <button data-view="editor" class="active">فاتورة جديدة</button>
+    <button data-view="archive">أرشيف الفواتير</button>
+    <button data-view="items">الأصناف</button>
+    <button data-view="settings">الإعدادات</button>
+  </nav>
+  <main>
+    <section id="view-editor" class="view active">
+      <div class="section-heading"><h1>الفاتورة</h1><span id="save-state" class="muted">غير محفوظة</span></div>
+      <div class="toolbar">
+        <label>رقم الفاتورة<input id="invoice-number" inputmode="numeric"></label>
+        <label>التاريخ<input id="invoice-date" placeholder="يوم/شهر/سنة"></label>
+        <label class="wide">المطلوب من الأخ / العميل<input id="customer-name" autocomplete="off" list="customer-options"></label>
+        <datalist id="customer-options"></datalist>
+        <label>نوع الدفع<select id="payment-type"><option value="cash">نقداً</option><option value="credit">أجل</option><option value="none">غير محدد</option></select></label>
+      </div>
+      <div class="table-wrap">
+        <table class="invoice-table">
+          <thead><tr><th>#</th><th>التفاصيل / Description</th><th>العدد / Qty.</th><th>القيمة الإجمالية</th><th></th></tr></thead>
+          <tbody id="invoice-lines"></tbody>
+        </table>
+      </div>
+      <div class="line-actions"><button id="add-line" class="secondary">＋ إضافة صف</button><button id="clear-lines" class="ghost">تفريغ الصفوف</button></div>
+      <div class="total-row"><span>الإجمالي</span><strong id="grand-total">0</strong></div>
+      <label class="notes-label">ملاحظات<textarea id="invoice-notes" rows="2"></textarea></label>
+      <div class="action-bar">
+        <button id="save-invoice" class="primary">حفظ الفاتورة</button>
+        <button id="new-invoice" class="secondary">فاتورة جديدة</button>
+        <button id="print-invoice" class="secondary">طباعة</button>
+        <button id="export-png" class="secondary">صورة HD</button>
+      </div>
+    </section>
+    <section id="view-archive" class="view">
+      <div class="section-heading"><h1>أرشيف الفواتير</h1><input id="archive-search" placeholder="بحث برقم الفاتورة أو العميل"></div>
+      <div id="archive-list" class="record-list"></div>
+    </section>
+    <section id="view-items" class="view">
+      <div class="section-heading"><h1>الأصناف</h1></div>
+      <form id="item-form" class="toolbar">
+        <label class="wide">اسم الصنف<input id="item-name" required></label>
+        <label>القيمة الافتراضية<input id="item-price" inputmode="decimal"></label>
+        <button class="primary" type="submit">حفظ الصنف</button>
+      </form>
+      <div id="items-list" class="record-list"></div>
+    </section>
+    <section id="view-settings" class="view">
+      <div class="section-heading"><h1>الإعدادات</h1></div>
+      <div class="settings-grid">
+        <label>اسم المحل<input id="setting-shop" value="محلات فايز مثنى وإخوانه"></label>
+        <label>عنوان المحل<input id="setting-address"></label>
+        <label>رقم الهاتف<input id="setting-phone" inputmode="tel"></label>
+        <label>رمز العملة<input id="setting-currency" value="ر"></label>
+        <label>عدد الصفوف في كل نصف<input id="setting-rows" type="number" min="10" max="30" value="20"></label>
+        <label>رقم الفاتورة التالي<input id="setting-next" type="number" min="1" value="1"></label>
+        <label>حجم خط الفاتورة<input id="setting-font" type="number" min="10" max="28" value="16"></label>
+      </div>
+      <div class="action-bar">
+        <button id="save-settings" class="primary">حفظ الإعدادات</button>
+        <button id="backup-data" class="secondary">نسخة احتياطية</button>
+        <label class="file-button secondary">استعادة نسخة<input id="restore-data" type="file" accept="application/json"></label>
+      </div>
+      <p class="notice">تُحفظ البيانات محلياً على الجهاز. احتفظ بنسخة احتياطية دورية قبل نقل التطبيق أو حذف بياناته.</p>
+    </section>
+  </main>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="./app.js"></script>
+</body>
+</html>
