@@ -55,6 +55,9 @@ interface InvoiceDao {
     @Query("SELECT * FROM invoices ORDER BY updatedAt DESC")
     fun getAllInvoices(): Flow<List<InvoiceEntity>>
 
+    @Query("SELECT * FROM invoices ORDER BY updatedAt DESC")
+    suspend fun getAllInvoicesOnce(): List<InvoiceEntity>
+
     @Query("SELECT * FROM invoices WHERE id = :id LIMIT 1")
     suspend fun getInvoiceById(id: Long): InvoiceEntity?
 
@@ -70,6 +73,9 @@ interface CustomerDao {
     @Query("SELECT * FROM customers ORDER BY lastUsedAt DESC")
     fun getAllCustomers(): Flow<List<CustomerEntity>>
 
+    @Query("SELECT * FROM customers ORDER BY lastUsedAt DESC")
+    suspend fun getAllCustomersOnce(): List<CustomerEntity>
+
     @Query("SELECT * FROM customers WHERE name = :name LIMIT 1")
     suspend fun findByName(name: String): CustomerEntity?
 
@@ -84,6 +90,9 @@ interface CustomerDao {
 interface CatalogItemDao {
     @Query("SELECT * FROM catalog_items ORDER BY lastUsedAt DESC")
     fun getAllItems(): Flow<List<CatalogItemEntity>>
+
+    @Query("SELECT * FROM catalog_items ORDER BY lastUsedAt DESC")
+    suspend fun getAllItemsOnce(): List<CatalogItemEntity>
 
     @Query("SELECT * FROM catalog_items WHERE name = :name LIMIT 1")
     suspend fun findByName(name: String): CatalogItemEntity?
